@@ -59,7 +59,7 @@ async function main() {
   console.log("\n[smoke] recall(..., { explain: true }) — why each memory came up:");
   const explained = await comind.recall(ctx.id, "What did we decide about postgres storage?", { explain: true });
   const top = explained.entries[0]?.why;
-  console.log("  top score:", top?.score.toFixed(3), "· matched:", top?.matched.map((m) => `${m.term} (${m.source.kind})`));
+  console.log("  top score:", top?.score.toFixed(3), "· matched:", top?.matched.map((m) => `"${m.source.text}" (${m.source.kind}, ${m.similarity.toFixed(2)})`));
   check("explain keeps the exact same ranking",
     explained.entries.map((e) => e.id).join() === recalled.entries.map((e) => e.id).join());
   check("explain attaches `why` to every entry", explained.entries.every((e) => e.why !== undefined));

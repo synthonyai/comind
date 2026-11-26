@@ -32,13 +32,16 @@ const out = (): StubTurn => ({
   memoryCritic: { artifacts: [], usedMemoryIds: [], updatesToRecalledMemories: [] },
 });
 
-/** Weight recall gave a matched term (via `why`), for the entry whose content contains it. */
+/** A governing item whose text contains `word`, among the items a recalled memory matched (via `why`). */
+const hasWord = (text: string, word: string) => text.toLowerCase().split(/[^a-z0-9]+/).includes(word);
+
+/** Weight recall gave the governing item containing `word`, as reported on a recalled memory. */
 async function termWeight(
-  comind: ReturnType<typeof createComind>, contextId: string, query: string, term: string,
+  comind: ReturnType<typeof createComind>, contextId: string, query: string, word: string,
 ): Promise<number | undefined> {
   const r = await comind.recall(contextId, query, { explain: true });
   for (const e of r.entries) {
-    const m = e.why?.matched.find((t) => t.term === term);
+    const m = e.why?.matched.find((t) => hasWord(t.source.text, word));
     if (m) return m.weight;
   }
   return undefined;
@@ -143,7 +146,7 @@ async function main() {
       (wDolphins ?? 0) > Math.max(wFence ?? 0, wGarden ?? 0, 1.8, 2 * DEFAULT_KIND_WEIGHTS.goal * 1.25));
 
     const why = (await comind.recall(ctx.id, "dolphins", { explain: true })).entries
-      .flatMap((e) => e.why?.matched ?? []).find((m) => m.term === "dolphins");
+      .flatMap((e) => e.why?.matched ?? []).find((m) => hasWord(m.source.text, "dolphins"));
     check("explain says the term came from an outranking root goal",
       [why?.source.kind, why?.source.root, why?.source.inherited, why?.source.outranks, !!why?.source.itemId],
       ["goal", true, false, true, true]);
@@ -304,7 +307,7 @@ async function main() {
     check("an ancestor's watch word flows down too", await termWeight(comind, child.id, "exhausted", "exhausted"), DEFAULT_KIND_WEIGHTS.watchWord * 2 * 0.5 * 1.25);
     check("a sign counts at its goal's weight", await termWeight(comind, child.id, "scrolling", "scrolling"), inherited);
     const signWhy = (await comind.recall(child.id, "scrolling", { explain: true })).entries
-      .flatMap((e) => e.why?.matched ?? []).find((m) => m.term === "scrolling");
+      .flatMap((e) => e.why?.matched ?? []).find((m) => hasWord(m.source.text, "scrolling"));
     check("explain names the sign's goal, inherited", [signWhy?.source.kind, signWhy?.source.itemId, signWhy?.source.inherited, signWhy?.source.root],
       ["sign", sleep.id, true, false]);
     const flat = createComind({ userId: "demo", store, embeddings, llm, intention: { inheritedWeight: 1 } });

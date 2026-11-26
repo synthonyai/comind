@@ -8,8 +8,8 @@
 // the *intrinsic significance* at the moment of capture, blended from what the
 // schema already carries — most importantly a MEANING-based goal-alignment
 // (embedding cosine between the new memory and the context's active goals /
-// seed-intent), NOT the lexical `content.includes` keyword overlap the read-time
-// intention lens still uses (that lexical→semantic reranker rebuild is v0.3).
+// seed-intent). The read-time intention lens now matches by meaning too
+// (`intentions.ts`, `goalMatch`).
 //
 // Design (PRD_v0.2 decisions #4/#5): alignment is computed ON THE FLY at capture
 // and NOT stored — no `GoalEntryLink`, no migration. It only *seeds* the standing

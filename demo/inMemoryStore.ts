@@ -22,9 +22,13 @@
  */
 
 import { randomUUID } from "crypto";
-import { nextActivation, governingInput } from "@/lib/comind";
+import { nextActivation, governingInput, memoryMentions } from "@/lib/comind";
 import type {
   MemoryStore,
+  NameSearch,
+  NameSearchResult,
+  NameQuery,
+  KnownName,
   NewMemoryEntry,
   MemoryEntryPatch,
   MemoryEntryFilters,
@@ -111,6 +115,7 @@ export class InMemoryMemoryStore implements MemoryStore {
       title: input.title ?? null,
       content: input.content,
       tags: input.tags ?? [],
+      names: input.names ?? [],
       timestamp: input.timestamp ?? now,
       capturedAt: now,
       embedding: input.embedding ?? null,
@@ -138,6 +143,7 @@ export class InMemoryMemoryStore implements MemoryStore {
       ...(patch.content !== undefined ? { content: patch.content } : {}),
       ...(patch.title !== undefined ? { title: patch.title } : {}),
       ...(patch.tags !== undefined ? { tags: patch.tags } : {}),
+      ...(patch.names !== undefined ? { names: patch.names } : {}),
       ...(patch.embedding !== undefined ? { embedding: patch.embedding } : {}),
       ...(patch.importanceScore !== undefined ? { importanceScore: patch.importanceScore } : {}),
       ...(patch.confidence !== undefined ? { confidence: patch.confidence } : {}),
@@ -221,6 +227,45 @@ export class InMemoryMemoryStore implements MemoryStore {
     return { ...updated };
   }
 
+  // --- Names ----------------------------------------------------------------
+
+  private readonly knownNames = new Map<string, KnownName>();
+
+  async setArtifactNames(id: string, names: string[]): Promise<void> {
+    const a = this.artifacts.get(id);
+    if (a) this.artifacts.set(id, { ...a, names: [...names], updatedAt: new Date() });
+  }
+
+  async searchByNames(query: NameSearch): Promise<NameSearchResult> {
+    const limit = query.limit ?? 50;
+    const hit = (m: { contextId: string; content: string; names: string[] }) =>
+      (!query.contextId || m.contextId === query.contextId) && query.names.some((n) => memoryMentions(m, n));
+    return {
+      entries: [...this.entries.values()].filter(hit).slice(0, limit).map((e) => ({ ...e })),
+      artifacts: [...this.artifacts.values()].filter(hit).slice(0, limit)
+        .map((a) => ({ artifact: { ...a }, sourceEntryIds: [...(this.artifactSources.get(a.id) ?? [])] })),
+    };
+  }
+
+  async countNames(names: NameQuery[]): Promise<{ total: number; counts: Record<string, number> }> {
+    const all = [...this.entries.values(), ...this.artifacts.values()];
+    const counts: Record<string, number> = {};
+    for (const n of names) counts[n.name] = all.filter((m) => memoryMentions(m, n)).length;
+    return { total: all.length, counts };
+  }
+
+  async listKnownNames(): Promise<KnownName[]> {
+    return [...this.knownNames.values()].map((k) => ({ name: k.name, aliases: [...k.aliases] }));
+  }
+
+  async saveKnownNames(names: KnownName[]): Promise<void> {
+    for (const n of names) {
+      const k = this.knownNames.get(n.name) ?? { name: n.name, aliases: [] };
+      for (const a of n.aliases) if (a !== n.name && !k.aliases.includes(a)) k.aliases.push(a);
+      this.knownNames.set(n.name, k);
+    }
+  }
+
   async listPromotedArtifacts(contextId: string, minConsolidation: number, limit = 8): Promise<MemoryArtifact[]> {
     return [...this.artifacts.values()]
       .filter(
@@ -243,6 +288,7 @@ export class InMemoryMemoryStore implements MemoryStore {
       title: input.title ?? null,
       content: input.content,
       tags: input.tags ?? [],
+      names: input.names ?? [],
       confidence: input.confidence ?? 0.7,
       embedding: input.embedding ?? null,
       accessScore: DEFAULTS.accessScore,

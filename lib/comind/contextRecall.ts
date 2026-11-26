@@ -3,7 +3,7 @@
 // Shared recall core (Bucket E / step 1 — consolidate the two assemblers).
 // Both context-packet assemblers — `recallForContext` (recall.ts, the app
 // inspector) and `getRecallData` (agentRuntime/dataFetcher.ts, the runtime) —
-// used to duplicate the same sequence: embed the query, run the 6-signal
+// used to duplicate the same sequence: embed the query, run the multi-signal
 // intention rerank, then re-fetch the surviving rows. Bucket C / P2 made
 // entries and artifacts compete in ONE rerank (results carry `kind`); this is
 // the single place that slices the reranked rows and hydrates each from its own
@@ -38,7 +38,7 @@ export interface RecalledArtifact {
  *   the rerank, before prefer-artifact dedup.
  * - `limit` — final cap on reranked rows to hydrate. Omit to hydrate all
  *   survivors (the runtime path); pass a number to cap (the inspector path).
- * - `explain` — attach `why` (score, the six signals, the governing items that
+ * - `explain` — attach `why` (score, the signals, shared names, the governing items that
  *   boosted it). Additive: the ranking is the same either way.
  * - `deps` — injected embedder/store; defaults to the batteries-included
  *   adapters inside `searchWithIntention` when omitted.

@@ -35,6 +35,7 @@ import type {
   GoverningItem,
   GoverningKind,
   GoverningSuggestion,
+  KnownName,
 } from '@/lib/comind/types';
 
 // ---------------------------------------------------------------------------
@@ -49,6 +50,8 @@ export interface NewMemoryEntry {
   title?: string | null;
   subtype?: string | null;
   tags?: string[];
+  /** Names it mentions, when already known (otherwise `nameMemories` fills them in). */
+  names?: string[];
 
   /**
    * Pre-computed by the EmbeddingProvider in the orchestration layer. The store
@@ -74,6 +77,7 @@ export interface MemoryEntryPatch {
   content?: string;
   title?: string | null;
   tags?: string[];
+  names?: string[];
   /** Pass a fresh vector when content changed; store persists it atomically. */
   embedding?: number[] | null;
   importanceScore?: number;
@@ -123,6 +127,30 @@ export interface ArtifactSimilarityHit {
    * pgvector `<->`) silently breaks ranking — use pgvector `<=>`.
    */
   distance: number;
+}
+
+/**
+ * A name to look for, with every way it's written (the name itself + its
+ * aliases). A memory mentions it when ANY spelling is in its `names` list or
+ * appears in its content as a whole word (case-sensitive — "Will" ≠ "will").
+ */
+export interface NameQuery {
+  name: string;
+  spellings: string[];
+}
+
+/** Memories that mention any of the names. */
+export interface NameSearch {
+  names: NameQuery[];
+  contextId?: string | null;
+  /** Per table. */
+  limit?: number;
+}
+
+/** Memories found by name. Rows carry their stored `embedding` (recall scores them by meaning too). */
+export interface NameSearchResult {
+  entries: MemoryEntry[];
+  artifacts: { artifact: MemoryArtifact; sourceEntryIds: string[] }[];
 }
 
 /** Listing filter for goals. */
@@ -256,6 +284,7 @@ export interface NewArtifact {
   title?: string | null;
   confidence?: number;
   tags?: string[];
+  names?: string[];
   embedding?: number[] | null;
   /** Source entries this artifact was distilled from (provenance / ArtifactSourceLink). */
   sourceEntryIds: string[];
@@ -356,6 +385,22 @@ export interface MemoryStore {
    * activationCount; refined promote/decay policy is v0.3.)
    */
   setArtifactConsolidation(id: string, consolidationScore: number): Promise<MemoryArtifact | null>;
+
+  // --- Names (the people, places and things memories mention) ---
+  /** Set the names an artifact mentions (entries use `updateMemoryEntry`). */
+  setArtifactNames(id: string, names: string[]): Promise<void>;
+  /** Memories (entries + artifacts) that mention any of the names — see `NameQuery` for the rule. */
+  searchByNames(query: NameSearch): Promise<NameSearchResult>;
+  /**
+   * How many memories (entries + artifacts, across contexts) mention each name,
+   * by the same rule, and how many memories there are in all — recall weighs a
+   * rare name more than a common one.
+   */
+  countNames(names: NameQuery[]): Promise<{ total: number; counts: Record<string, number> }>;
+  /** Every name the mind has met, with its aliases. */
+  listKnownNames(): Promise<KnownName[]>;
+  /** Add names / aliases: a new name is created; an existing one gains any new aliases (never loses one). */
+  saveKnownNames(names: KnownName[]): Promise<void>;
 
   /**
    * The "promoted" artifacts in a context — the packet's promoted slice. Derived
@@ -489,11 +534,13 @@ export interface EmbeddingProvider {
  * - `summary`    — writing the mind's own understanding of a context.
  * - `drafting`   — proposing governing memory (goals, watch words) from
  *                  what the person said.
+ * - `names`      — listing the people, places and named things memories mention
+ *                  (a small, cheap job).
  *
  * Reserved for jobs the library will add: `coherence`, `loop-closing`. A host may
  * route its OWN jobs through the same provider under its own names.
  */
-export type LibraryJob = 'reply' | 'extraction' | 'summary' | 'drafting' | 'coherence' | 'loop-closing';
+export type LibraryJob = 'reply' | 'extraction' | 'summary' | 'drafting' | 'names' | 'coherence' | 'loop-closing';
 export type LLMJob = LibraryJob | (string & {});
 
 /** One message in a conversation. */

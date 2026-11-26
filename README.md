@@ -147,6 +147,7 @@ The v0.2 demos need no keys.
 | `runAgent(contextId, message, opts?)` | Both steps without streaming; returns `{ response, trace, input }`. |
 | `link(...)` / `listLinks(...)` | Connect two memories with a typed edge of your own vocabulary, and read those edges. |
 | `storeMemory(params)` | Store a raw observation (optionally linked to earlier ones). Importance is judged against the agent's current goals. |
+| `nameMemories({ entryIds, artifactIds })` / `listKnownNames()` | Have the mind list the people, places and named things memories mention (with aliases like "Jen" for "Jennifer"). Recall then lifts memories that share a name with the message — a rare name more than a common one. |
 | `createContext` / `createGoal` / `createAgentProfile` | Set up who the agent is and what it is working toward. Mark one context `isRoot` — its goals and values apply everywhere and come first. |
 | `updateContext` / `updateGoal` / `updateAgentProfile` | Change them later. |
 | `values` / `watchWords` / `directives` `.add` · `.update` · `.remove` | Edit what the agent steers by. Each item has a `priority` within its kind and can be marked `outranks` (above everything else). The order between kinds is a setting: `createComind({ intention: { kindWeights } })`. |

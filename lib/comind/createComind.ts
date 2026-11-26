@@ -121,6 +121,22 @@ export function createComind(config: CreateComindConfig) {
       return entry;
     },
 
+    /**
+     * List the names (people, places, named things) the given memories mention,
+     * with the `names` job, and save them on each memory — plus any new names or
+     * aliases in the known-names list, which recall uses to spot names in a
+     * message. Run it after storing memories (in the background is fine: until a
+     * memory is named, recall still finds a name in its text). Batches several
+     * memories per call. Re-running replaces a memory's names.
+     */
+    nameMemories: async (params: { entryIds?: string[]; artifactIds?: string[] }) => {
+      const { nameMemories } = await import('@/lib/comind/names');
+      return nameMemories(params, { store, llm });
+    },
+
+    /** Every name the mind has met in memory, with its aliases. */
+    listKnownNames: () => store.listKnownNames(),
+
     /** Link two memory entries with a typed edge (the host's own vocabulary). */
     link: (input: NewMemoryLink) => store.createLink(input),
 
@@ -130,7 +146,7 @@ export function createComind(config: CreateComindConfig) {
     /**
      * Intention-ranked recall WITHOUT a full agent turn — the standalone read
      * verb (v0.2 item A). Embeds the query with the injected embedder, runs the
-     * 6-signal intention rerank against the injected store, and returns the
+     * intention rerank (meaning, goals, names, importance, recency…) against the injected store, and returns the
      * surviving rows split into raw `entries` and derived `artifacts`, each
      * carrying its `intention` score. No LLM, no write-back — pure retrieval.
      * This un-traps `searchWithIntention`, previously reachable only inside
@@ -138,7 +154,7 @@ export function createComind(config: CreateComindConfig) {
      *
      * - `limit` caps the hydrated rows (omit to return all survivors).
      * - `searchLimit` (default 8) is the per-table candidate pool before rerank.
-     * - `explain` attaches `why` to each row: the score, the six signals, and the
+     * - `explain` attaches `why` to each row: the score, each signal, shared names, and the
      *   governing items (goal, sign, seed intent…) that boosted it. Same ranking.
      */
     recall: (

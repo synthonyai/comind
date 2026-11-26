@@ -57,6 +57,11 @@ export interface MemoryEntry {
   title?: string | null;
   content: string;
   tags: string[];
+  /**
+   * The people, places and named things this memory mentions, in their main
+   * spelling (aliases live in the known-names list). Empty until named.
+   */
+  names: string[];
 
   /** When the memory is considered to have happened. */
   timestamp: Date;
@@ -98,6 +103,8 @@ export interface MemoryArtifact {
   title?: string | null;
   content: string;
   tags: string[];
+  /** The people, places and named things this artifact mentions (main spelling). Empty until named. */
+  names: string[];
 
   confidence: number;
 
@@ -268,6 +275,16 @@ export interface GoalSigns {
 // ---------------------------------------------------------------------------
 // MemoryLink — the associative graph between memory entries (cognitive target #2)
 // ---------------------------------------------------------------------------
+
+/**
+ * A name the mind has met in memory — a person, place, project… — with the
+ * other ways it gets written ("Jen" for "Jennifer"). Recall uses it to spot
+ * names in a message, alias or not.
+ */
+export interface KnownName {
+  name: string;
+  aliases: string[];
+}
 
 export interface MemoryLink {
   id: string;

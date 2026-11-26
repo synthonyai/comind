@@ -19,7 +19,7 @@
  * is observed clean). Usage: npm run characterize:recall
  */
 
-import { createComind } from "@/lib/comind";
+import { createComind, DEFAULT_KIND_WEIGHTS } from "@/lib/comind";
 import { InMemoryMemoryStore } from "@/demo/inMemoryStore";
 import { StubEmbeddings, StubLLM, makeChecker, type StubTurn } from "@/characterization/stubs";
 
@@ -188,20 +188,28 @@ async function main() {
     }
   }
 
-  // === Part D — filler words in goals don't count as matches ================
+  // === Part D — the goal boost is by meaning, from the strongest single item ==
+  // Two goals both close to a memory give it the stronger one's boost, not the
+  // sum (loose matches can't add up to a full boost); a memory close to no goal
+  // gets only the same-context boost. (Stub embedder: shared words = closeness.)
   {
     const store = new InMemoryMemoryStore();
     const embeddings = new StubEmbeddings();
-    const ctx = await store.createContext({ name: "Filler", seedIntent: "" });
-    await store.createGoal({ contextId: ctx.id, title: "Get one or two other people testing it before that deadline", weight: 0.9 });
-    const text = "I just think that other people would like this.";
-    await store.createMemoryEntry({ contextId: ctx.id, type: "NOTE", content: text, tags: [], embedding: await embeddings.embed(text) });
-    const comind = createComind({ userId: "demo", store, embeddings, llm: new StubLLM(NULL_CRITIC) });
-    const r = await comind.recall(ctx.id, text, { explain: true });
-    const terms = r.entries[0]?.why?.matched.map((m) => m.term) ?? [];
-    console.log("[recall] Part D — goal terms matched:", terms);
-    check("filler words (other, that, …) don't match a goal", terms.filter((t) => ["other", "that", "just", "would", "like"].includes(t)).length, 0);
-    checkTrue("real words still do", terms.includes("people"));
+    const ctx = await store.createContext({ name: "Garden", seedIntent: "" });
+    await store.createGoal({ contextId: ctx.id, title: "tomatoes ripening", weight: 1 });
+    await store.createGoal({ contextId: ctx.id, title: "tomatoes watering", weight: 1 });
+    for (const text of ["tomatoes ripening watering", "quarterly tax forms"]) {
+      await store.createMemoryEntry({ contextId: ctx.id, type: "NOTE", content: text, tags: [], embedding: await embeddings.embed(text) });
+    }
+    const comind = createComind({ userId: "demo", store, embeddings, llm: new StubLLM(NULL_CRITIC), intention: { goalMatch: { from: 0.2, to: 0.6 } } });
+    const r = await comind.recall(ctx.id, "tomatoes ripening watering quarterly tax forms", { explain: true });
+    const garden = r.entries.find((e) => e.content.startsWith("tomatoes"))?.why;
+    const tax = r.entries.find((e) => e.content.startsWith("quarterly"))?.why;
+    console.log("[recall] Part D — matched:", garden?.matched.map((m) => [m.source.text, m.similarity.toFixed(2), m.boost.toFixed(2)]));
+    check("both goals are close to the garden memory", garden?.matched.map((m) => m.source.text).sort(), ["tomatoes ripening", "tomatoes watering"]);
+    const top = 2 * Math.max(DEFAULT_KIND_WEIGHTS.goal * 1.25, DEFAULT_KIND_WEIGHTS.directive, DEFAULT_KIND_WEIGHTS.seedIntent / 2); // heaviest non-outranking item
+    check("its boost is the strongest single item's (not the sum) + same-context", garden?.signals.intention.value, (2 * DEFAULT_KIND_WEIGHTS.goal) / top + 0.1);
+    check("a memory close to no goal gets only the same-context boost", [tax?.matched.length, tax?.signals.intention.value], [0, 0.1]);
   }
 
   report();

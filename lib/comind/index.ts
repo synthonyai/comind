@@ -16,7 +16,7 @@ export type { Comind, CreateComindConfig } from "@/lib/comind/createComind";
 // --- Recall result shapes returned by the standalone `recall()` verb: raw
 //     entries and derived artifacts, each carrying its `intention` score. ---
 export type { RecalledEntry, RecalledArtifact } from "@/lib/comind/contextRecall";
-export type { RecallExplanation, RecallSignal, MatchedTerm, IntentionSource, IntentionSettings, KindWeights } from "@/lib/comind/intentions";
+export type { RecallExplanation, RecallSignal, MatchedItem, IntentionSource, IntentionSettings, KindWeights } from "@/lib/comind/intentions";
 // The default order between kinds of governing memory (override via `createComind({ intention })`).
 export { DEFAULT_KIND_WEIGHTS, DEFAULT_INHERITED_WEIGHT } from "@/lib/comind/intentions";
 
@@ -52,6 +52,9 @@ export type {
   NewGoverningSuggestion,
   NewMemoryLink,
   MemoryLinkFilters,
+  NameQuery,
+  NameSearch,
+  NameSearchResult,
   LLMJob,
   LibraryJob,
   ChatMessage,
@@ -69,6 +72,11 @@ export type { GoverningItemSeed } from "@/lib/comind/providers";
 //     consistently across backends. ---
 export { ACTIVATION, nextActivation } from "@/lib/comind/activation";
 export type { ActivationSignals, ActivatedSignals } from "@/lib/comind/activation";
+
+// --- Names: the rule for "does this memory mention this name" (a custom
+//     MemoryStore applies it in searchByNames / countNames, so recall behaves the
+//     same on every backend), and name-spotting in text. ---
+export { memoryMentions, mentions, findNamesInText, nameRarity } from "@/lib/comind/names";
 
 // --- Capture-time importance seeding (v0.2 item E). The semantic goal-alignment
 //     blend that seeds importanceScore at capture; `storeMemory` applies it, and
@@ -93,6 +101,7 @@ export type {
   AttributionType,
   GoalStatus,
   GoalSigns,
+  KnownName,
 } from "@/lib/comind/types";
 
 // --- Agent runtime: a guide turn as two steps (`reply` streamed, then

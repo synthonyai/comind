@@ -1,8 +1,8 @@
 // lib/comind/intentions.ts
-import type { EmbeddingProvider, MemoryStore } from "@/lib/comind/providers";
+import type { EmbeddingProvider, MemoryStore, NameQuery } from "@/lib/comind/providers";
+import type { MemoryArtifact, MemoryEntry } from "@/lib/comind/types";
+import { findNamesInText, memoryMentions, nameRarity } from "@/lib/comind/names";
 import { loadAncestorIds } from "@/lib/comind/continuity";
-
-type IntentionMatcher = (text: string) => number;
 
 /**
  * Phase 5 injection seam. The recall path embeds the query with an injected
@@ -59,6 +59,14 @@ export interface IntentionSettings {
    * one that isn't about the message.
    */
   relevanceFloor?: number;
+  /**
+   * How close in meaning (cosine) a memory must be to a governing item — a goal,
+   * one of its signs, the seed intent, a directive or a watch word — for that item
+   * to boost it: no boost below `from`, full boost from `to`. Defaults: `from` =
+   * the relevance floor (this setting's, else the embedding provider's, else 0);
+   * `to` = `from` + 0.15.
+   */
+  goalMatch?: { from?: number; to?: number };
 }
 
 /** Resolved weights, including the band outranking items sit in (above every other item). */
@@ -103,17 +111,25 @@ interface MemoryCandidate {
   accessScore?: number;
   consolidationScore?: number;
   lastActivatedAt?: Date | null;
+  // Names the memory mentions (main spellings) — for the `names` signal.
+  names?: string[];
+  // Names it shares with the query, and how much the rarest one counts (0–1).
+  sharedNames?: string[];
+  namesScore?: number;
   // Bucket C / P2 — entries and artifacts ride the same rerank. `kind`
   // discriminates them so the assembler hydrates from the right table;
   // `sourceEntryIds` (artifacts only) drives prefer-artifact dedup.
   kind?: 'entry' | 'artifact';
   sourceEntryIds?: string[];
+  // The memory's stored vector, when the store returned it — compared to the
+  // governing items for the intention signal (dropped once scored).
+  embedding?: number[] | null;
 }
 
 interface MemoryCandidateWithIntention extends MemoryCandidate {
   intention: number;
   // Present only when recall is asked to explain itself.
-  matched?: MatchedTerm[];
+  matched?: MatchedItem[];
   sameContext?: boolean;
   explanation?: RecallExplanation;
 }
@@ -123,7 +139,7 @@ interface MemoryCandidateWithIntention extends MemoryCandidate {
 // identical with or without it; explaining only keeps what the rerank computed.
 // ---------------------------------------------------------------------------
 
-/** Where an intention term came from: which governing item, in which context. */
+/** Which governing item a boost came from, and in which context. */
 export interface IntentionSource {
   /** `sign` = one of a goal's signs (`itemId` is the goal). */
   kind: 'seedIntent' | 'goal' | 'sign' | 'directive' | 'watchWord';
@@ -140,15 +156,20 @@ export interface IntentionSource {
   outranks: boolean;
 }
 
-/** One intention term found in a memory, and the governing item behind it. */
-export interface MatchedTerm {
-  term: string;
-  weight: number;
-  in: 'content' | 'tags';
+/** A governing item a memory is close to in meaning, and what it gave the memory. */
+export interface MatchedItem {
   source: IntentionSource;
+  /** Cosine similarity between the memory and the item's text. */
+  similarity: number;
+  /** How related, 0–1: 0 at `goalMatch.from`, 1 at `goalMatch.to` and above. */
+  strength: number;
+  /** The item's recall weight: its kind × priority (inherited items boosted; outranking ones in their own band). */
+  weight: number;
+  /** What it would give the intention signal: strength × weight, scaled so the heaviest kind of item gives 1. */
+  boost: number;
 }
 
-/** One of the six rerank signals: its raw value, its weight, and what it added. */
+/** One of the rerank signals: its raw value, its weight, and what it added. */
 export interface RecallSignal {
   value: number;
   weight: number;
@@ -165,64 +186,61 @@ export interface RecallExplanation {
     decayedAccess: RecallSignal;
     creationRecency: RecallSignal;
     consolidation: RecallSignal;
+    /** A name (person, place, named thing) the query and the memory share — the rarest one's weight. */
+    names: RecallSignal;
   };
-  /** Intention terms found in the memory — what goals/signs/intent boosted it. */
-  matched: MatchedTerm[];
+  /**
+   * The governing items the memory is close to in meaning, strongest boost first.
+   * The intention signal takes the FIRST one's boost (the strongest single item —
+   * many weak matches don't add up), plus the same-context boost.
+   */
+  matched: MatchedItem[];
   /** Whether the memory belongs to the context recall ran for (it gets a boost). */
   sameContext: boolean;
   /** Artifacts only: source entries this artifact replaced in the results (prefer-artifact dedup). */
   replacedEntryIds: string[];
+  /** Names the query and the memory share (main spellings). */
+  sharedNames: string[];
 }
 
-// Common words that say nothing about what a goal or value is about. Without
-// this, "Get one or two other people testing it" matched any memory containing
-// "other" or "people". English only for now (the matcher itself is lexical —
-// matching goals by meaning is a later upgrade).
-const STOPWORDS = new Set(`
-about above after again against also among because been before being below between both
-could does doing done down during each either even ever every from further have having here
-into itself just keep like make made many more most much must need never only other others
-over really same should since some still such than that their theirs them then there these
-they thing things this those through under until upon very want well were what when where
-which while will with within without would your yours yourself
-`.split(/\s+/).filter(Boolean));
+// ---------------------------------------------------------------------------
+// The intention signal — how much a memory relates to what the mind steers by.
+// Each governing item (a goal, each of its signs, the seed intent, a directive,
+// a watch word) is compared to the memory BY MEANING (cosine of embeddings).
+// The signal is the strongest single item's boost: closeness mapped onto
+// `goalMatch` (from → to), times the item's weight scaled to the heaviest kind
+// of item. Taking the strongest one — not a sum — means many loose matches
+// can't add up to a full boost. Memories in the context recall runs for get a
+// small extra boost on top.
+// ---------------------------------------------------------------------------
 
-function tokenizeTerms(phrase: string): string[] {
-  return phrase
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}'-]+/u)
-    .map(word => word.trim())
-    .filter(word => word.length > 3 && !STOPWORDS.has(word));
+/** Extra intention for memories in the context recall runs for. */
+const SAME_CONTEXT_BOOST = 0.1;
+
+/** Default distance from `goalMatch.from` to `goalMatch.to` (full boost). */
+const DEFAULT_GOAL_MATCH_SPAN = 0.15;
+
+/** One governing item, its recall weight, and where it came from. */
+interface GoverningItem {
+  weight: number;
+  source: IntentionSource;
 }
 
-/** The intention lens: term -> weight, plus which governing item each term came from. */
-interface IntentionDict {
-  weights: Map<string, number>;
-  sources: Map<string, IntentionSource>;
-}
-
-function applyTerms(
-  dict: IntentionDict,
-  phrases: string[],
+function pushItems(
+  items: GoverningItem[],
+  texts: string[],
   weight: number,
   source: Omit<IntentionSource, 'text'>
 ) {
-  for (const phrase of phrases) {
-    for (const keyword of tokenizeTerms(phrase)) {
-      const current = dict.weights.get(keyword) ?? 0;
-      // A term keeps its strongest weight; its source is the item that gave it.
-      if (!dict.sources.has(keyword) || weight > current) {
-        dict.sources.set(keyword, { ...source, text: phrase });
-      }
-      dict.weights.set(keyword, Math.max(current, weight));
-    }
+  for (const text of texts) {
+    if (text.trim()) items.push({ weight, source: { ...source, text } });
   }
 }
 
-async function loadContextSignals(
+async function loadContextItems(
   store: MemoryStore,
   contextId: string,
-  dict: IntentionDict,
+  items: GoverningItem[],
   layer: Layer,
   w: ResolvedWeights
 ) {
@@ -236,7 +254,7 @@ async function loadContextSignals(
 
   // Seed intent — the context's guiding intent line (no priority of its own).
   if (context?.seedIntent) {
-    applyTerms(dict, [context.seedIntent], w.seedIntent, { kind: 'seedIntent', ...at, outranks: false });
+    pushItems(items, [context.seedIntent], w.seedIntent, { kind: 'seedIntent', ...at, outranks: false });
   }
 
   // Goals — priority is the goal's weight. Its signs (concrete, observable)
@@ -244,155 +262,107 @@ async function loadContextSignals(
   for (const goal of goals) {
     const outranks = goal.outranks ?? false;
     const weight = itemWeight(w, 'goal', goal.weight ?? 0.5, outranks, layer);
-    applyTerms(dict, [goal.title], weight, { kind: 'goal', itemId: goal.id, ...at, outranks });
+    pushItems(items, [goal.title], weight, { kind: 'goal', itemId: goal.id, ...at, outranks });
     const signs = [...(goal.signs?.positive ?? []), ...(goal.signs?.negative ?? [])];
-    applyTerms(dict, signs, weight, { kind: 'sign', itemId: goal.id, ...at, outranks });
+    pushItems(items, signs, weight, { kind: 'sign', itemId: goal.id, ...at, outranks });
   }
 
   // Watch words (the context's) and directives (the agent's).
-  const items = [...(context?.watchWords ?? []), ...(agent?.directives ?? [])];
-  for (const item of items) {
-    applyTerms(dict, [item.text], itemWeight(w, item.kind, item.priority, item.outranks, layer),
+  for (const item of [...(context?.watchWords ?? []), ...(agent?.directives ?? [])]) {
+    pushItems(items, [item.text], itemWeight(w, item.kind, item.priority, item.outranks, layer),
       { kind: item.kind, itemId: item.id, ...at, outranks: item.outranks });
   }
 }
 
-async function loadIntentionDict(
+/** Every governing item recall weighs for this context: the root's, its ancestors', its own. */
+async function loadGoverningItems(
   contextId: string,
   store: MemoryStore,
-  settings?: IntentionSettings
-): Promise<IntentionDict> {
-  const dict: IntentionDict = { weights: new Map(), sources: new Map() };
-  const w = resolveWeights(settings);
+  w: ResolvedWeights
+): Promise<GoverningItem[]> {
+  const items: GoverningItem[] = [];
   const rootContextId = await store.getRootContextId();
-
   // Layers, broadest first: the root (applies everywhere), then the ancestors
   // between it and this context (their governing memory flows down), then the
   // context's own.
   if (rootContextId) {
-    await loadContextSignals(store, rootContextId, dict, 'root', w);
+    await loadContextItems(store, rootContextId, items, 'root', w);
   }
   if (contextId !== rootContextId) {
     for (const ancestorId of await loadAncestorIds(store, contextId)) {
-      await loadContextSignals(store, ancestorId, dict, 'inherited', w);
+      await loadContextItems(store, ancestorId, items, 'inherited', w);
     }
-    await loadContextSignals(store, contextId, dict, 'own', w);
+    await loadContextItems(store, contextId, items, 'own', w);
   }
-
-  return dict;
+  return items;
 }
 
-/** The injected store is required — there is no built-in backend in the library. */
-async function resolveStore(_userId: string, store?: MemoryStore): Promise<MemoryStore> {
-  if (!store) throw new Error('CoMind: a MemoryStore must be injected (no default backend).');
-  return store;
+// Governing items change rarely and are short, so their vectors are kept per
+// embedding provider (bounded) — each text is embedded once per process.
+const ITEM_VECTOR_CACHE_LIMIT = 2000;
+const itemVectors = new WeakMap<EmbeddingProvider, Map<string, number[]>>();
+
+async function embedItemTexts(embeddings: EmbeddingProvider, texts: string[]): Promise<number[][]> {
+  let cache = itemVectors.get(embeddings);
+  if (!cache) itemVectors.set(embeddings, (cache = new Map()));
+  const missing = [...new Set(texts.filter((t) => !cache!.has(t)))];
+  // An item is "what to look for", so it's embedded as a query; memories are documents.
+  const vectors = await Promise.all(missing.map((t) => embeddings.embedQuery(t)));
+  missing.forEach((t, i) => cache!.set(t, vectors[i]));
+  while (cache.size > ITEM_VECTOR_CACHE_LIMIT) cache.delete(cache.keys().next().value as string);
+  return texts.map((t) => cache!.get(t)!);
 }
 
-export async function buildIntentionMatcher(
-  userId: string,
-  contextId: string,
-  normalizationFactor: number = 3.0,
-  store?: MemoryStore,
-  settings?: IntentionSettings
-): Promise<IntentionMatcher> {
-  const dict = (await loadIntentionDict(contextId, await resolveStore(userId, store), settings)).weights;
-
-  return (text: string): number => {
-    if (!text) return 0;
-    const lc = text.toLowerCase();
-    let hitWeight = 0;
-    for (const [term, weight] of dict.entries()) {
-      if (!term) continue;
-      if (lc.includes(term)) hitWeight += weight;
-    }
-    return Math.min(1, hitWeight / normalizationFactor);
-  };
-}
-
-export async function buildEnhancedIntentionMatcher(
-  userId: string,
-  contextId: string,
-  options: {
-    normalizationFactor?: number;
-    tagBoost?: number;
-    contextBoost?: number;
-  } = {},
-  store?: MemoryStore,
-  settings?: IntentionSettings
-): Promise<(candidate: MemoryCandidate) => number> {
-  const { normalizationFactor = 3.0, tagBoost = 0.2, contextBoost = 0.1 } = options;
-  const dict = (await loadIntentionDict(contextId, await resolveStore(userId, store), settings)).weights;
-
-  return (candidate: MemoryCandidate): number => {
-    let totalScore = 0;
-
-    const content = candidate.content.toLowerCase();
-    let contentHits = 0;
-    for (const [term, weight] of dict.entries()) {
-      if (!term) continue;
-      if (content.includes(term)) contentHits += weight;
-    }
-    totalScore += Math.min(1, contentHits / normalizationFactor);
-
-    if (candidate.tags && tagBoost > 0) {
-      const tagString = candidate.tags.join(' ').toLowerCase();
-      let tagHits = 0;
-      for (const [term, weight] of dict.entries()) {
-        if (!term) continue;
-        if (tagString.includes(term)) tagHits += weight;
-      }
-      totalScore += Math.min(tagBoost, (tagHits * tagBoost) / normalizationFactor);
-    }
-
-    if (candidate.contextId === contextId && contextBoost > 0) {
-      totalScore += contextBoost;
-    }
-
-    return Math.min(1, totalScore);
-  };
-}
-
-/** Which intention terms a memory contains (content and tags), with their sources. */
-function matchTerms(dict: IntentionDict, candidate: MemoryCandidate): MatchedTerm[] {
-  const content = candidate.content.toLowerCase();
-  const tags = (candidate.tags ?? []).join(' ').toLowerCase();
-  const matched: MatchedTerm[] = [];
-  for (const [term, weight] of dict.weights.entries()) {
-    if (!term) continue;
-    const source = dict.sources.get(term)!;
-    if (content.includes(term)) matched.push({ term, weight, in: 'content', source });
-    if (tags && tags.includes(term)) matched.push({ term, weight, in: 'tags', source });
+function cosine(a: number[], b: number[]): number {
+  let dot = 0, na = 0, nb = 0;
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) {
+    dot += a[i] * b[i];
+    na += a[i] * a[i];
+    nb += b[i] * b[i];
   }
-  return matched.sort((a, b) => b.weight - a.weight);
+  return na && nb ? dot / Math.sqrt(na * nb) : 0;
 }
 
+/**
+ * Score each candidate's intention: how close in meaning it is to the governing
+ * items, plus the same-context boost. Uses the memory's stored embedding when the
+ * store returned it (`entry.embedding` / `artifact.embedding`), else embeds it.
+ */
 export async function annotateWithIntention(
-  userId: string,
   contextId: string,
   candidates: MemoryCandidate[],
-  useEnhanced: boolean = false,
-  store?: MemoryStore,
-  explain: boolean = false,
-  settings?: IntentionSettings
+  deps: { store: MemoryStore; embeddings: EmbeddingProvider; settings?: IntentionSettings },
+  explain: boolean = false
 ): Promise<MemoryCandidateWithIntention[]> {
-  // Resolve once so both branches (and the dict load) share one store instance.
-  const resolved = await resolveStore(userId, store);
-  if (useEnhanced) {
-    const matcher = await buildEnhancedIntentionMatcher(userId, contextId, {}, resolved, settings);
-    if (!explain) {
-      return candidates.map(candidate => ({ ...candidate, intention: matcher(candidate) }));
-    }
-    const dict = await loadIntentionDict(contextId, resolved, settings);
-    return candidates.map(candidate => ({
-      ...candidate,
-      intention: matcher(candidate),
-      matched: matchTerms(dict, candidate),
-      sameContext: candidate.contextId === contextId,
-    }));
-  } else {
-    const matcher = await buildIntentionMatcher(userId, contextId, 3.0, resolved, settings);
-    return candidates.map(candidate => ({ ...candidate, intention: matcher(candidate.content) }));
-  }
+  const { store, embeddings, settings } = deps;
+  const w = resolveWeights(settings);
+  const items = await loadGoverningItems(contextId, store, w);
+  const itemVecs = await embedItemTexts(embeddings, items.map((i) => i.source.text));
+
+  const from = settings?.goalMatch?.from ?? settings?.relevanceFloor ?? embeddings.relevanceFloor ?? 0;
+  const to = Math.max(from + 1e-6, settings?.goalMatch?.to ?? from + DEFAULT_GOAL_MATCH_SPAN);
+  // The heaviest a non-outranking item can be — its boost is 1; outranking items cap at 1 too.
+  const top = w.outranksBase - 0.25;
+
+  return Promise.all(candidates.map(async ({ embedding, ...candidate }) => {
+    const vector = embedding?.length ? embedding : await embeddings.embed(candidate.content);
+    const matched: MatchedItem[] = [];
+    let best = 0;
+    items.forEach((item, i) => {
+      const similarity = cosine(vector, itemVecs[i]);
+      const strength = Math.min(1, Math.max(0, (similarity - from) / (to - from)));
+      if (strength <= 0) return;
+      const boost = strength * Math.min(1, item.weight / top);
+      best = Math.max(best, boost);
+      if (explain) matched.push({ source: item.source, similarity, strength, weight: item.weight, boost });
+    });
+    const sameContext = candidate.contextId === contextId;
+    const intention = Math.min(1, best + (sameContext ? SAME_CONTEXT_BOOST : 0));
+    if (!explain) return { ...candidate, intention };
+    matched.sort((a, b) => b.boost - a.boost || b.similarity - a.similarity);
+    return { ...candidate, intention, matched, sameContext };
+  }));
 }
 
 // Bucket B — six-signal rerank. Two TIME axes, deliberately split (they answer
@@ -416,6 +386,7 @@ export function rerankWithIntention(
     accessWeight?: number;
     creationRecencyWeight?: number;
     consolidationWeight?: number;
+    namesWeight?: number;
     creationRecencyDecayDays?: number;
     useRecencyDecayDays?: number;
     /** Attach a per-signal `explanation` to each result (ranking unchanged). */
@@ -429,6 +400,7 @@ export function rerankWithIntention(
     accessWeight = 0.15,
     creationRecencyWeight = 0.10,
     consolidationWeight = 0.05,
+    namesWeight = 0.2,
     creationRecencyDecayDays = 30,
     useRecencyDecayDays = 14,
     explain = false,
@@ -458,13 +430,17 @@ export function rerankWithIntention(
     // Consolidation — slow/durable floor.
     const consolidation = candidate.consolidationScore ?? 0.3;
 
+    // Names — the rarest name the memory shares with the query (0 if none).
+    const namesScore = candidate.namesScore ?? 0;
+
     const combinedScore =
       (similarity * similarityWeight) +
       (intention * intentionWeight) +
       (importance * importanceWeight) +
       (decayedAccess * accessWeight) +
       (creationRecency * creationRecencyWeight) +
-      (consolidation * consolidationWeight);
+      (consolidation * consolidationWeight) +
+      (namesScore * namesWeight);
 
     if (!explain) return { ...candidate, combinedScore };
 
@@ -478,9 +454,11 @@ export function rerankWithIntention(
         decayedAccess: signal(decayedAccess, accessWeight),
         creationRecency: signal(creationRecency, creationRecencyWeight),
         consolidation: signal(consolidation, consolidationWeight),
+        names: signal(namesScore, namesWeight),
       },
       matched: candidate.matched ?? [],
       sameContext: candidate.sameContext ?? false,
+      sharedNames: candidate.sharedNames ?? [],
       replacedEntryIds: [],
     };
     return { ...candidate, combinedScore, explanation };
@@ -521,7 +499,7 @@ export async function searchWithIntention(
 
   const vector = await embeddings.embedQuery(query);
   // Bucket C / P2: entries and artifacts are searched in parallel, then reranked
-  // together so derived meaning competes with raw input on the same 6 signals.
+  // together so derived meaning competes with raw input on the same signals.
   const [hits, artifactHits] = await Promise.all([
     store.searchSimilar({
       vector,
@@ -537,64 +515,89 @@ export async function searchWithIntention(
     }),
   ]);
 
-  // Bucket A (un-hollow recall): carry the store's rich entries through to the
-  // matcher and rerank. tags/contextId enable the enhanced matcher's tag/context
-  // boosts; importanceScore makes the rerank's importance signal real instead of a
-  // flat 0.5. This is the first INTENDED recall-behavior change — it deliberately
-  // moves off the Phase 0 baseline (the oracle re-baselines on the reviewed diff;
-  // a red oracle here is success, not regression).
-  const entryCandidates: MemoryCandidate[] = hits.map((h) => ({
-    id: h.entry.id,
-    content: h.entry.content,
-    timestamp: h.entry.timestamp,
-    dist: h.distance,
-    contextId: h.entry.contextId,
-    tags: h.entry.tags,
-    importanceScore: h.entry.importanceScore,
-    // Bucket B (the living loop): carry the operational signals through so the
-    // rerank's decayedAccess + consolidation terms are real, not defaults.
-    accessScore: h.entry.accessScore,
-    consolidationScore: h.entry.consolidationScore,
-    lastActivatedAt: h.entry.lastActivatedAt,
+  // Bucket A/B/C: carry each row's signals into the rerank — contextId (the
+  // same-context boost), the embedding (closeness to goals), importance (for an
+  // artifact, its confidence), the living-loop signals, and its names. Entries
+  // and artifacts compete in one rerank.
+  const fromEntry = (e: MemoryEntry, dist: number): MemoryCandidate => ({
+    id: e.id,
+    content: e.content,
+    timestamp: e.timestamp,
+    dist,
+    contextId: e.contextId,
+    tags: e.tags,
+    importanceScore: e.importanceScore,
+    accessScore: e.accessScore,
+    consolidationScore: e.consolidationScore,
+    lastActivatedAt: e.lastActivatedAt,
+    embedding: e.embedding,
+    names: e.names,
     kind: 'entry',
-  }));
-
-  // Bucket C / P2: artifact -> candidate. Map confidence into the importance slot
-  // (an artifact's confidence is its analogous "how much this matters"), createdAt
-  // into the timestamp axis, and carry the same operational signals entries use.
-  const artifactCandidates: MemoryCandidate[] = artifactHits.map((h) => ({
-    id: h.artifact.id,
-    content: h.artifact.content,
-    timestamp: h.artifact.createdAt,
-    dist: h.distance,
-    contextId: h.artifact.contextId,
-    tags: h.artifact.tags,
-    importanceScore: h.artifact.confidence,
-    accessScore: h.artifact.accessScore,
-    consolidationScore: h.artifact.consolidationScore,
-    lastActivatedAt: h.artifact.lastActivatedAt,
+  });
+  const fromArtifact = (a: MemoryArtifact, sourceEntryIds: string[], dist: number): MemoryCandidate => ({
+    id: a.id,
+    content: a.content,
+    timestamp: a.createdAt,
+    dist,
+    contextId: a.contextId,
+    tags: a.tags,
+    importanceScore: a.confidence,
+    accessScore: a.accessScore,
+    consolidationScore: a.consolidationScore,
+    lastActivatedAt: a.lastActivatedAt,
+    embedding: a.embedding,
+    names: a.names,
     kind: 'artifact',
-    sourceEntryIds: h.sourceEntryIds,
-  }));
+    sourceEntryIds,
+  });
+  const candidates: MemoryCandidate[] = [
+    ...hits.map((h) => fromEntry(h.entry, h.distance)),
+    ...artifactHits.map((h) => fromArtifact(h.artifact, h.sourceEntryIds, h.distance)),
+  ];
+
+  // Names in the message (people, places, named things — known names and
+  // aliases, plus words capitalised mid-sentence). Memories that mention one
+  // join the pool even when the meaning search didn't fetch them, and a shared
+  // name lifts a memory — a rare name more than a common one.
+  const messageNames = findNamesInText(query, await store.listKnownNames());
+  if (messageNames.length > 0) {
+    const [byName, counts] = await Promise.all([
+      store.searchByNames({ names: messageNames, contextId: searchFilters.contextId, limit: searchFilters.limit }),
+      store.countNames(messageNames),
+    ]);
+    const seen = new Set(candidates.map((c) => c.id));
+    const distanceOf = async (m: { content: string; embedding: number[] | null }) =>
+      1 - cosine(vector, m.embedding?.length ? m.embedding : await embeddings.embed(m.content));
+    for (const e of byName.entries) {
+      if (!seen.has(e.id)) candidates.push(fromEntry(e, await distanceOf(e)));
+    }
+    for (const a of byName.artifacts) {
+      if (!seen.has(a.artifact.id)) candidates.push(fromArtifact(a.artifact, a.sourceEntryIds, await distanceOf(a.artifact)));
+    }
+    for (const c of candidates) {
+      const shared: NameQuery[] = messageNames.filter((n) => memoryMentions(c, n));
+      if (shared.length === 0) continue;
+      c.sharedNames = shared.map((n) => n.name);
+      c.namesScore = Math.max(...shared.map((n) => nameRarity(counts.counts[n.name] ?? 0, counts.total)));
+    }
+  }
 
   // Relevance floor: a memory must be about the message before anything else
   // counts. Goals/values, recency and importance only REORDER what passes —
-  // they can't pull in a memory that isn't about what was said. The number is
-  // model-specific (the embedding provider declares it); an app can override.
+  // they can't pull in a memory that isn't about what was said. A shared name
+  // is evidence it IS about it, so it passes. The number is model-specific (the
+  // embedding provider declares it); an app can override.
   const floor = deps?.intention?.relevanceFloor ?? embeddings.relevanceFloor ?? 0;
-  const relevant = [...entryCandidates, ...artifactCandidates].filter(
-    (c) => floor <= 0 || (c.dist !== undefined && 1 - c.dist >= floor)
+  const relevant = candidates.filter(
+    (c) => floor <= 0 || (c.sharedNames?.length ?? 0) > 0 || (c.dist !== undefined && 1 - c.dist >= floor)
   );
 
   const explain = rerankOptions?.explain ?? false;
   const candidatesWithIntention = await annotateWithIntention(
-    userId,
     contextId,
     relevant,
-    true,
-    store,
-    explain,
-    deps?.intention
+    { store, embeddings, settings: deps?.intention },
+    explain
   );
 
   const reranked = rerankWithIntention(candidatesWithIntention, rerankOptions);
@@ -636,4 +639,4 @@ export async function searchWithIntention(
 // Note: the Prisma-backed inspector helpers (getIntentionTerms / findRootContextId
 // / extractTermsFromContext) were removed in the open-source carve. The standing
 // intention lens is loaded Prisma-free through the injected store
-// (loadIntentionDict → store.getRootContextId / store.getContext / store.listGoals).
+// (loadGoverningItems → store.getRootContextId / store.getContext / store.listGoals).

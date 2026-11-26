@@ -31,7 +31,11 @@ const PACE = paceArg >= 0 ? Number(process.argv[paceArg + 1]) : STEP ? 0 : 700;
 const embeddings = new StubEmbeddings();
 const store = new InMemoryMemoryStore();
 const llm = new ScriptedLLM();
-const comind = createComind({ userId: "demo", store, embeddings, llm });
+// The stub embedder matches on shared words (even "the", "our"), so loosely
+// unrelated text already scores ~0.15–0.3. A real model declares where "related"
+// starts (relevanceFloor); this toy one doesn't, so the demo says where a memory
+// counts as close to a goal.
+const comind = createComind({ userId: "demo", store, embeddings, llm, intention: { goalMatch: { from: 0.3, to: 0.45 } } });
 
 // ── little stage helpers ────────────────────────────────────────────────────
 function sleep(ms: number) {
