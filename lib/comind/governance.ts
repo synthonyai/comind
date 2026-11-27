@@ -107,9 +107,12 @@ From what they said, draft:
   standing: true  — an ongoing value or commitment with no finish line ("eat at regular times",
                     "stabilized energy and internal coherence");
   standing: false — something they can complete ("run a spring 10k").
-- SIGNS — for abstract or ongoing goals, a few concrete, observable signs in their words:
+- SIGNS — for abstract or ongoing goals, a few signs in their words: things they'd see themselves
+  doing, or catch themselves doing — moments they could write down.
   positive = what it looks like when it's being lived, negative = when it's drifting.
-  Leave both empty for concrete goals.
+  A sign must not restate the goal in other words, fit almost any day ("I feel stressed"),
+  name only a mood with no moment or action ("I feel calm" — noticing a feeling IS an action),
+  or repeat another sign. Leave both empty for concrete goals.
 - SUPPORTS — for each goal, the ids of the broader goals listed below that it clearly serves
   (empty when none, or when no list is given).
 - WATCH WORDS — short words or phrases that, if they show up in the person's entries,
