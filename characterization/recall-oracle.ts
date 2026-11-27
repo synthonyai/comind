@@ -191,7 +191,8 @@ async function main() {
   // === Part D — the goal boost is by meaning, from the strongest single item ==
   // Two goals both close to a memory give it the stronger one's boost, not the
   // sum (loose matches can't add up to a full boost); a memory close to no goal
-  // gets only the same-context boost. (Stub embedder: shared words = closeness.)
+  // gets none — belonging to the context is its own signal. (Stub embedder:
+  // shared words = closeness.)
   {
     const store = new InMemoryMemoryStore();
     const embeddings = new StubEmbeddings();
@@ -208,8 +209,42 @@ async function main() {
     console.log("[recall] Part D — matched:", garden?.matched.map((m) => [m.source.text, m.similarity.toFixed(2), m.boost.toFixed(2)]));
     check("both goals are close to the garden memory", garden?.matched.map((m) => m.source.text).sort(), ["tomatoes ripening", "tomatoes watering"]);
     const top = 2 * Math.max(DEFAULT_KIND_WEIGHTS.goal * 1.25, DEFAULT_KIND_WEIGHTS.directive, DEFAULT_KIND_WEIGHTS.seedIntent / 2); // heaviest non-outranking item
-    check("its boost is the strongest single item's (not the sum) + same-context", garden?.signals.intention.value, (2 * DEFAULT_KIND_WEIGHTS.goal) / top + 0.1);
-    check("a memory close to no goal gets only the same-context boost", [tax?.matched.length, tax?.signals.intention.value], [0, 0.1]);
+    check("its boost is the strongest single item's (not the sum)", garden?.signals.intention.value, (2 * DEFAULT_KIND_WEIGHTS.goal) / top);
+    check("a memory close to no goal gets no goal boost", [tax?.matched.length, tax?.signals.intention.value], [0, 0]);
+    check("belonging to the context is its own signal", [garden?.signals.sameContext.value, tax?.signals.sameContext.value, garden?.signals.sameContext.weight], [1, 1, 0.025]);
+    check("too few memories to measure reach: nothing scaled", [garden?.matched[0]?.reach, garden?.matched[0]?.specificity], [null, 1]);
+  }
+
+  // === Part E — an item that fits most memories counts for little ===========
+  // "today notes" is in nearly every memory (like "I write down what's on my
+  // mind" in a journal); "violin practice" is in one. A memory equally close to
+  // both gets more from the rare one.
+  {
+    const store = new InMemoryMemoryStore();
+    const embeddings = new StubEmbeddings();
+    const ctx = await store.createContext({ name: "Journal", seedIntent: "" });
+    await store.createGoal({ contextId: ctx.id, title: "today notes", weight: 1 });
+    await store.createGoal({ contextId: ctx.id, title: "violin practice", weight: 1 });
+    const texts = [...Array.from({ length: 21 }, (_, i) => `today notes entry${i}`), "violin practice today notes"];
+    for (const text of texts) {
+      await store.createMemoryEntry({ contextId: ctx.id, type: "NOTE", content: text, tags: [], embedding: await embeddings.embed(text) });
+    }
+    const opts = { relevanceFloor: 0, goalMatch: { from: 0.2, to: 0.6 } };
+    const comind = createComind({ userId: "reach-demo", store, embeddings, llm: new StubLLM(NULL_CRITIC), intention: opts });
+    const r = await comind.recall(ctx.id, "violin practice today notes", { explain: true, searchLimit: 30 });
+    const both = r.entries.find((e) => e.content.startsWith("violin"))?.why;
+    const common = both?.matched.find((m) => m.source.text === "today notes");
+    const rare = both?.matched.find((m) => m.source.text === "violin practice");
+    console.log("[recall] Part E — reach:", both?.matched.map((m) => [m.source.text, m.reach?.toFixed(2), m.specificity.toFixed(2), m.boost.toFixed(2)]));
+    checkTrue("the common item fits most memories", (common?.reach ?? 0) > 0.9);
+    checkTrue("the rare one fits few", (rare?.reach ?? 1) < 0.1);
+    checkTrue("the common item keeps (1 − reach)² of its boost", Math.abs((common?.specificity ?? 0) - (1 - (common?.reach ?? 0)) ** 2) < 1e-9);
+    checkTrue("equally close, the rare item gives the bigger boost", (rare?.boost ?? 0) > (common?.boost ?? 0));
+    check("the intention signal is the rare item's boost", both?.signals.intention.value, rare?.boost);
+
+    const off = createComind({ userId: "reach-demo-off", store, embeddings, llm: new StubLLM(NULL_CRITIC), intention: { ...opts, reach: { exponent: 0 } } });
+    const o = (await off.recall(ctx.id, "violin practice today notes", { explain: true, searchLimit: 30 })).entries.find((e) => e.content.startsWith("violin"))?.why;
+    check("exponent 0 turns it off", o?.matched.map((m) => [m.reach, m.specificity]), [[null, 1], [null, 1]]);
   }
 
   report();

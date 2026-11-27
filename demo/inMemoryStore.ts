@@ -254,6 +254,12 @@ export class InMemoryMemoryStore implements MemoryStore {
     return { total: all.length, counts };
   }
 
+  async countSimilar(query: { vectors: number[][]; minSimilarity: number }): Promise<{ total: number; counts: number[] }> {
+    const vecs = [...this.entries.values(), ...this.artifacts.values()].map((m) => m.embedding).filter((v): v is number[] => !!v?.length);
+    const counts = query.vectors.map((q) => vecs.filter((v) => 1 - (cosineDistance(v, q) ?? 1) >= query.minSimilarity).length);
+    return { total: vecs.length, counts };
+  }
+
   async listKnownNames(): Promise<KnownName[]> {
     return [...this.knownNames.values()].map((k) => ({ name: k.name, aliases: [...k.aliases] }));
   }

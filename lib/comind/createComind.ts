@@ -153,7 +153,7 @@ export function createComind(config: CreateComindConfig) {
      * `runAgent`.
      *
      * - `limit` caps the hydrated rows (omit to return all survivors).
-     * - `searchLimit` (default 8) is the per-table candidate pool before rerank.
+     * - `searchLimit` (default 16) is the per-table candidate pool before rerank.
      * - `explain` attaches `why` to each row: the score, each signal, shared names, and the
      *   governing items (goal, sign, seed intent…) that boosted it. Same ranking.
      */

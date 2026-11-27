@@ -67,6 +67,16 @@ export interface IntentionSettings {
    * `to` = `from` + 0.15.
    */
   goalMatch?: { from?: number; to?: number };
+  /**
+   * How much a governing item's reach counts against it. An item that fits most
+   * of the person's memories (in a journal, "I write down what's on my mind")
+   * can't tell one memory from another, so its boost is scaled by
+   * (1 − share it fits) ^ `exponent` — default 2: an item fitting 60% of
+   * memories keeps 16% of its boost, one fitting 10% keeps 81%. 0 turns it off.
+   * Below `minMemories` (default 20) memories in all, shares are too noisy and
+   * nothing is scaled.
+   */
+  reach?: { exponent?: number; minMemories?: number };
 }
 
 /** Resolved weights, including the band outranking items sit in (above every other item). */
@@ -128,9 +138,10 @@ interface MemoryCandidate {
 
 interface MemoryCandidateWithIntention extends MemoryCandidate {
   intention: number;
+  /** Belongs to the context recall ran for. */
+  sameContext: boolean;
   // Present only when recall is asked to explain itself.
   matched?: MatchedItem[];
-  sameContext?: boolean;
   explanation?: RecallExplanation;
 }
 
@@ -165,7 +176,14 @@ export interface MatchedItem {
   strength: number;
   /** The item's recall weight: its kind × priority (inherited items boosted; outranking ones in their own band). */
   weight: number;
-  /** What it would give the intention signal: strength × weight, scaled so the heaviest kind of item gives 1. */
+  /**
+   * Share of all memories (0–1) this item is close to (at or above `goalMatch.from`);
+   * null when not measured (too few memories, or reach turned off).
+   */
+  reach: number | null;
+  /** What reach leaves of its boost: (1 − reach) ^ exponent; 1 when not measured. */
+  specificity: number;
+  /** What it would give the intention signal: strength × weight (scaled so the heaviest kind of item gives 1) × specificity. */
   boost: number;
 }
 
@@ -188,14 +206,16 @@ export interface RecallExplanation {
     consolidation: RecallSignal;
     /** A name (person, place, named thing) the query and the memory share — the rarest one's weight. */
     names: RecallSignal;
+    /** 1 when the memory belongs to the context recall ran for, else 0. */
+    sameContext: RecallSignal;
   };
   /**
    * The governing items the memory is close to in meaning, strongest boost first.
    * The intention signal takes the FIRST one's boost (the strongest single item —
-   * many weak matches don't add up), plus the same-context boost.
+   * many weak matches don't add up).
    */
   matched: MatchedItem[];
-  /** Whether the memory belongs to the context recall ran for (it gets a boost). */
+  /** Whether the memory belongs to the context recall ran for (the `sameContext` signal). */
   sameContext: boolean;
   /** Artifacts only: source entries this artifact replaced in the results (prefer-artifact dedup). */
   replacedEntryIds: string[];
@@ -209,13 +229,19 @@ export interface RecallExplanation {
 // a watch word) is compared to the memory BY MEANING (cosine of embeddings).
 // The signal is the strongest single item's boost: closeness mapped onto
 // `goalMatch` (from → to), times the item's weight scaled to the heaviest kind
-// of item. Taking the strongest one — not a sum — means many loose matches
-// can't add up to a full boost. Memories in the context recall runs for get a
-// small extra boost on top.
+// of item, times its specificity (an item that fits most memories counts for
+// little — see `IntentionSettings.reach`). Taking the strongest one — not a sum —
+// means many loose matches can't add up to a full boost. Belonging to the
+// context recall runs for is a separate signal (`sameContext`) in the rerank.
 // ---------------------------------------------------------------------------
 
-/** Extra intention for memories in the context recall runs for. */
-const SAME_CONTEXT_BOOST = 0.1;
+/** Default reach settings (see `IntentionSettings.reach`). */
+const DEFAULT_REACH_EXPONENT = 2;
+const DEFAULT_REACH_MIN_MEMORIES = 20;
+/** How long a measured reach is reused: it moves slowly, and measuring scans every memory. */
+const REACH_TTL_MS = 10 * 60 * 1000;
+const REACH_CACHE_LIMIT = 5000;
+const reachCache = new Map<string, { share: number; total: number; at: number }>();
 
 /** Default distance from `goalMatch.from` to `goalMatch.to` (full boost). */
 const DEFAULT_GOAL_MATCH_SPAN = 0.15;
@@ -313,6 +339,54 @@ async function embedItemTexts(embeddings: EmbeddingProvider, texts: string[]): P
   return texts.map((t) => cache!.get(t)!);
 }
 
+/**
+ * Each item's reach — the share of all memories it's close to (≥ `from`) — and
+ * what that leaves of its boost. Measured through the store, reused for a few
+ * minutes per `cacheKey` (reach moves slowly; measuring scans every memory).
+ */
+async function measureReach(
+  store: MemoryStore,
+  texts: string[],
+  vectors: number[][],
+  from: number,
+  settings: IntentionSettings | undefined,
+  cacheKey: string | undefined,
+): Promise<{ reach: number | null; specificity: number }[]> {
+  const exponent = settings?.reach?.exponent ?? DEFAULT_REACH_EXPONENT;
+  const minMemories = settings?.reach?.minMemories ?? DEFAULT_REACH_MIN_MEMORIES;
+  const unmeasured = texts.map(() => ({ reach: null, specificity: 1 }));
+  if (exponent <= 0 || texts.length === 0) return unmeasured;
+
+  const now = Date.now();
+  const keyOf = (t: string) => (cacheKey ? `${cacheKey}\u0000${from}\u0000${t}` : null);
+  const known = texts.map((t) => {
+    const k = keyOf(t);
+    const hit = k ? reachCache.get(k) : undefined;
+    return hit && now - hit.at < REACH_TTL_MS ? hit : null;
+  });
+  const missing = [...new Set(texts.filter((_, i) => !known[i]))];
+  if (missing.length) {
+    const { total, counts } = await store.countSimilar({
+      vectors: missing.map((t) => vectors[texts.indexOf(t)]),
+      minSimilarity: from,
+    });
+    missing.forEach((t, j) => {
+      const share = total > 0 ? counts[j] / total : 0;
+      const k = keyOf(t);
+      const entry = { share, total, at: now };
+      if (k) reachCache.set(k, entry);
+      known[texts.indexOf(t)] = entry;
+      texts.forEach((x, i) => { if (x === t) known[i] = entry; });
+    });
+    while (reachCache.size > REACH_CACHE_LIMIT) reachCache.delete(reachCache.keys().next().value as string);
+  }
+  return known.map((r) =>
+    !r || r.total < minMemories
+      ? { reach: null, specificity: 1 }
+      : { reach: r.share, specificity: Math.pow(Math.max(0, 1 - r.share), exponent) }
+  );
+}
+
 function cosine(a: number[], b: number[]): number {
   let dot = 0, na = 0, nb = 0;
   const n = Math.min(a.length, b.length);
@@ -332,7 +406,13 @@ function cosine(a: number[], b: number[]): number {
 export async function annotateWithIntention(
   contextId: string,
   candidates: MemoryCandidate[],
-  deps: { store: MemoryStore; embeddings: EmbeddingProvider; settings?: IntentionSettings },
+  deps: {
+    store: MemoryStore;
+    embeddings: EmbeddingProvider;
+    settings?: IntentionSettings;
+    /** Whose memories these are — lets a measured reach be reused for a few minutes. Omit to measure every time. */
+    cacheKey?: string;
+  },
   explain: boolean = false
 ): Promise<MemoryCandidateWithIntention[]> {
   const { store, embeddings, settings } = deps;
@@ -342,6 +422,7 @@ export async function annotateWithIntention(
 
   const from = settings?.goalMatch?.from ?? settings?.relevanceFloor ?? embeddings.relevanceFloor ?? 0;
   const to = Math.max(from + 1e-6, settings?.goalMatch?.to ?? from + DEFAULT_GOAL_MATCH_SPAN);
+  const reaches = await measureReach(store, items.map((i) => i.source.text), itemVecs, from, settings, deps.cacheKey);
   // The heaviest a non-outranking item can be — its boost is 1; outranking items cap at 1 too.
   const top = w.outranksBase - 0.25;
 
@@ -353,13 +434,14 @@ export async function annotateWithIntention(
       const similarity = cosine(vector, itemVecs[i]);
       const strength = Math.min(1, Math.max(0, (similarity - from) / (to - from)));
       if (strength <= 0) return;
-      const boost = strength * Math.min(1, item.weight / top);
+      const { reach, specificity } = reaches[i];
+      const boost = strength * Math.min(1, item.weight / top) * specificity;
       best = Math.max(best, boost);
-      if (explain) matched.push({ source: item.source, similarity, strength, weight: item.weight, boost });
+      if (explain) matched.push({ source: item.source, similarity, strength, weight: item.weight, reach, specificity, boost });
     });
     const sameContext = candidate.contextId === contextId;
-    const intention = Math.min(1, best + (sameContext ? SAME_CONTEXT_BOOST : 0));
-    if (!explain) return { ...candidate, intention };
+    const intention = Math.min(1, best);
+    if (!explain) return { ...candidate, intention, sameContext };
     matched.sort((a, b) => b.boost - a.boost || b.similarity - a.similarity);
     return { ...candidate, intention, matched, sameContext };
   }));
@@ -387,6 +469,8 @@ export function rerankWithIntention(
     creationRecencyWeight?: number;
     consolidationWeight?: number;
     namesWeight?: number;
+    /** Weight of belonging to the context recall ran for (default 0.025). */
+    sameContextWeight?: number;
     creationRecencyDecayDays?: number;
     useRecencyDecayDays?: number;
     /** Attach a per-signal `explanation` to each result (ranking unchanged). */
@@ -401,6 +485,7 @@ export function rerankWithIntention(
     creationRecencyWeight = 0.10,
     consolidationWeight = 0.05,
     namesWeight = 0.2,
+    sameContextWeight = 0.025,
     creationRecencyDecayDays = 30,
     useRecencyDecayDays = 14,
     explain = false,
@@ -433,6 +518,9 @@ export function rerankWithIntention(
     // Names — the rarest name the memory shares with the query (0 if none).
     const namesScore = candidate.namesScore ?? 0;
 
+    // Same context — the memory belongs to the context recall ran for.
+    const sameContext = candidate.sameContext ? 1 : 0;
+
     const combinedScore =
       (similarity * similarityWeight) +
       (intention * intentionWeight) +
@@ -440,7 +528,8 @@ export function rerankWithIntention(
       (decayedAccess * accessWeight) +
       (creationRecency * creationRecencyWeight) +
       (consolidation * consolidationWeight) +
-      (namesScore * namesWeight);
+      (namesScore * namesWeight) +
+      (sameContext * sameContextWeight);
 
     if (!explain) return { ...candidate, combinedScore };
 
@@ -455,9 +544,10 @@ export function rerankWithIntention(
         creationRecency: signal(creationRecency, creationRecencyWeight),
         consolidation: signal(consolidation, consolidationWeight),
         names: signal(namesScore, namesWeight),
+        sameContext: signal(sameContext, sameContextWeight),
       },
       matched: candidate.matched ?? [],
-      sameContext: candidate.sameContext ?? false,
+      sameContext: candidate.sameContext,
       sharedNames: candidate.sharedNames ?? [],
       replacedEntryIds: [],
     };
@@ -596,7 +686,7 @@ export async function searchWithIntention(
   const candidatesWithIntention = await annotateWithIntention(
     contextId,
     relevant,
-    { store, embeddings, settings: deps?.intention },
+    { store, embeddings, settings: deps?.intention, cacheKey: userId },
     explain
   );
 

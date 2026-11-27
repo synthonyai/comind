@@ -34,7 +34,7 @@ export interface RecalledArtifact {
 /**
  * Run intention-weighted recall and hydrate the surviving rows, split by kind.
  *
- * - `searchLimit` (default 8) — how many candidates each table contributes to
+ * - `searchLimit` (default 16) — how many candidates each table contributes to
  *   the rerank, before prefer-artifact dedup.
  * - `limit` — final cap on reranked rows to hydrate. Omit to hydrate all
  *   survivors (the runtime path); pass a number to cap (the inspector path).
@@ -52,12 +52,12 @@ export async function recallEntriesAndArtifacts(params: {
   explain?: boolean;
   deps?: RecallDeps;
 }): Promise<{ entries: RecalledEntry[]; artifacts: RecalledArtifact[] }> {
-  const { userId, contextId, query, limit, searchLimit = 8, explain = false, deps } = params;
+  const { userId, contextId, query, limit, searchLimit = 16, explain = false, deps } = params;
 
   // Soft-membership recall (v0.2 decision #6): context = foreground, not box. The
   // candidate POOL is cross-context (`contextId: null` — the store returns all
   // contexts), while the intention `contextId` still drives the same-context
-  // boost inside `annotateWithIntention`. So own-context memories rank higher but
+  // signal in the rerank. So own-context memories rank higher but
   // other-context memories still compete at lower weight. (Flat bleed for now;
   // hierarchy-aware bleed via Context.parentId is a v0.3 refinement.)
   const { results } = await searchWithIntention(

@@ -397,6 +397,16 @@ export interface MemoryStore {
    * rare name more than a common one.
    */
   countNames(names: NameQuery[]): Promise<{ total: number; counts: Record<string, number> }>;
+
+  // --- Reach (how much of the memory a text fits) ---
+  /**
+   * For each vector, how many memories (entries + artifacts, across contexts,
+   * that have a vector) are at least `minSimilarity` close to it by cosine, and
+   * how many memories have a vector in all. `counts[i]` belongs to `vectors[i]`.
+   * Recall uses it to weigh a governing item that fits most memories less than
+   * one that fits a few.
+   */
+  countSimilar(query: { vectors: number[][]; minSimilarity: number }): Promise<{ total: number; counts: number[] }>;
   /** Every name the mind has met, with its aliases. */
   listKnownNames(): Promise<KnownName[]>;
   /** Add names / aliases: a new name is created; an existing one gains any new aliases (never loses one). */

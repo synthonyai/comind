@@ -105,7 +105,7 @@ export async function getRecallData(params: {
         // closest match to the message — they are what it's about).
         recallEntriesAndArtifacts({
             userId, contextId, query: message, explain: true, deps,
-            searchLimit: 8 + focusIds.size,
+            searchLimit: 16 + focusIds.size,
         }),
         store.listMemoryEntries({ contextId, limit: RECENT_LIMIT + focusIds.size }),
         Promise.all([...focusIds].map(id => store.getMemoryEntry(id))),
