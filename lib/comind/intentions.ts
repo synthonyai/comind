@@ -77,6 +77,16 @@ export interface IntentionSettings {
    * nothing is scaled.
    */
   reach?: { exponent?: number; minMemories?: number };
+  /**
+   * Whether the ROOT context's governing memory (the part that applies
+   * everywhere) boosts recall. Default true. An app that hands the root's
+   * governing memory to the model in full on every turn may turn it off: there
+   * it's already the lens the model thinks with, and because it applies
+   * everywhere it fits nearly every memory a little — so it lifts memories that
+   * restate it rather than ones about the message. The context's own governing
+   * memory and its ancestors' still count.
+   */
+  includeRoot?: boolean;
 }
 
 /** Resolved weights, including the band outranking items sit in (above every other item). */
@@ -304,14 +314,15 @@ async function loadContextItems(
 async function loadGoverningItems(
   contextId: string,
   store: MemoryStore,
-  w: ResolvedWeights
+  w: ResolvedWeights,
+  includeRoot: boolean = true
 ): Promise<GoverningItem[]> {
   const items: GoverningItem[] = [];
   const rootContextId = await store.getRootContextId();
   // Layers, broadest first: the root (applies everywhere), then the ancestors
   // between it and this context (their governing memory flows down), then the
-  // context's own.
-  if (rootContextId) {
+  // context's own. The root's can be left out (`IntentionSettings.includeRoot`).
+  if (rootContextId && includeRoot) {
     await loadContextItems(store, rootContextId, items, 'root', w);
   }
   if (contextId !== rootContextId) {
@@ -417,7 +428,7 @@ export async function annotateWithIntention(
 ): Promise<MemoryCandidateWithIntention[]> {
   const { store, embeddings, settings } = deps;
   const w = resolveWeights(settings);
-  const items = await loadGoverningItems(contextId, store, w);
+  const items = await loadGoverningItems(contextId, store, w, settings?.includeRoot ?? true);
   const itemVecs = await embedItemTexts(embeddings, items.map((i) => i.source.text));
 
   const from = settings?.goalMatch?.from ?? settings?.relevanceFloor ?? embeddings.relevanceFloor ?? 0;

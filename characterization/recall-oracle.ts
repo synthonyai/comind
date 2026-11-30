@@ -247,6 +247,39 @@ async function main() {
     check("exponent 0 turns it off", o?.matched.map((m) => [m.reach, m.specificity]), [[null, 1], [null, 1]]);
   }
 
+  // === Part F — the root's governing memory can be left out of recall =======
+  // An app that hands the root's governing memory to the model on every turn
+  // can turn it off for recall (`includeRoot: false`); the context's own goals
+  // still boost.
+  {
+    const store = new InMemoryMemoryStore();
+    const embeddings = new StubEmbeddings();
+    const root = await store.createContext({ name: "Root", isRoot: true });
+    const ctx = await store.createContext({ name: "Garden", seedIntent: "", parentId: root.id });
+    await store.createGoal({ contextId: root.id, title: "living my values", weight: 1 });
+    await store.createGoal({ contextId: ctx.id, title: "tomatoes ripening", weight: 1 });
+    for (const text of ["living my values", "tomatoes ripening"]) {
+      await store.createMemoryEntry({ contextId: ctx.id, type: "NOTE", content: text, tags: [], embedding: await embeddings.embed(text) });
+    }
+    const query = "living my values tomatoes ripening";
+    const base = { relevanceFloor: 0, goalMatch: { from: 0.2, to: 0.6 } };
+    const why = async (includeRoot?: boolean) => {
+      const comind = createComind({ userId: "root-demo", store, embeddings, llm: new StubLLM(NULL_CRITIC), intention: { ...base, includeRoot } });
+      const r = await comind.recall(ctx.id, query, { explain: true });
+      return {
+        values: r.entries.find((e) => e.content.startsWith("living"))?.why,
+        garden: r.entries.find((e) => e.content.startsWith("tomatoes"))?.why,
+      };
+    };
+    const on = await why();
+    const off = await why(false);
+    console.log("[recall] Part F — values memory matched (on/off):", on.values?.matched.map((m) => m.source.text), off.values?.matched.map((m) => m.source.text));
+    checkTrue("by default the root's goal boosts", (on.values?.signals.intention.value ?? 0) > 0 && !!on.values?.matched.some((m) => m.source.root));
+    check("includeRoot: false leaves the root's goal out", [off.values?.matched.length, off.values?.signals.intention.value], [0, 0]);
+    check("the context's own goal still boosts", off.garden?.signals.intention.value, on.garden?.signals.intention.value);
+    checkTrue("…and is above zero", (off.garden?.signals.intention.value ?? 0) > 0);
+  }
+
   report();
 }
 
