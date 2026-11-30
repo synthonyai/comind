@@ -290,6 +290,8 @@ export interface NewArtifact {
   sourceEntryIds: string[];
   /** Goals this artifact serves; ids not in this context are dropped by the store. */
   goalLinks?: { goalId: string; strength?: number; rationale?: string }[];
+  /** When the meaning was formed, if not now (e.g. distilled from an imported conversation). Default: now. */
+  createdAt?: Date;
 }
 
 /** Fields supplied when creating a new context. */

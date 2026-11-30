@@ -286,7 +286,7 @@ export class InMemoryMemoryStore implements MemoryStore {
   }
 
   async createArtifact(input: NewArtifact): Promise<MemoryArtifact> {
-    const now = new Date();
+    const now = input.createdAt ?? new Date();
     const artifact: MemoryArtifact = {
       id: randomUUID(),
       contextId: input.contextId,

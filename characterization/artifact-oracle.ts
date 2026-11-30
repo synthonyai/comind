@@ -19,7 +19,8 @@
  */
 
 import { InMemoryMemoryStore } from "@/demo/inMemoryStore";
-import { StubEmbeddings, makeChecker } from "@/characterization/stubs";
+import { createComind } from "@/lib/comind";
+import { StubEmbeddings, StubLLM, makeChecker } from "@/characterization/stubs";
 
 async function main() {
   const { check, checkTrue, report } = makeChecker("artifact");
@@ -111,6 +112,27 @@ async function main() {
   });
   console.log("[artifact] goal links (P4 — accepted without error):");
   checkTrue("createArtifact with goalLinks returns an artifact", typeof linked.id === "string" && linked.id.length > 0);
+
+  // --- storeArtifact: a derived memory the host already has, with its date ----
+  const comind = createComind({ userId: "demo", store, embeddings, llm: new StubLLM({ response: "", memoryCritic: { artifacts: [], usedMemoryIds: [] } }) });
+  const when = new Date("2026-03-14T09:00:00Z");
+  const stored = await comind.storeArtifact({
+    contextId: ctx.id,
+    type: "DECISION",
+    content: "Decided on a single datastore back in March.",
+    title: "Earlier datastore decision",
+    confidence: 0.8,
+    sourceEntryIds: [e1.id],
+    createdAt: when,
+  });
+  const storedRow = (await store.getArtifact(stored.id))!;
+  console.log("[artifact] storeArtifact (host-distilled, dated):");
+  check("type and content", [storedRow.type, storedRow.content], ["DECISION", "Decided on a single datastore back in March."]);
+  checkTrue("it is embedded", storedRow.embedding?.length === embeddings.dimensions);
+  check("it keeps its date", storedRow.createdAt.toISOString(), when.toISOString());
+  check("it links to its source entry", await sourceIdsOf(stored.id), [e1.id]);
+  const undated = await comind.storeArtifact({ contextId: ctx.id, type: "FACT", content: "Postgres runs locally.", sourceEntryIds: [] });
+  checkTrue("without a date it is now", Math.abs((await store.getArtifact(undated.id))!.createdAt.getTime() - Date.now()) < 5000);
 
   report();
 }

@@ -20,7 +20,7 @@ import type {
 } from '@/lib/comind/providers';
 import type { IntentionSettings } from '@/lib/comind/intentions';
 import type { TurnOptions, GuideInput } from '@/lib/comind/agentRuntime/types';
-import type { MemoryType, AttributionType, GoalStatus, GoverningKind, GoverningSuggestion } from '@/lib/comind/types';
+import type { MemoryType, MemoryArtifactType, AttributionType, GoalStatus, GoverningKind, GoverningSuggestion } from '@/lib/comind/types';
 import type { DraftSubject } from '@/lib/comind/governance';
 import { recallEntriesAndArtifacts } from '@/lib/comind/contextRecall';
 import { assembleContinuityState, PROMOTION } from '@/lib/comind/continuity';
@@ -197,6 +197,27 @@ export function createComind(config: CreateComindConfig) {
         embedding,
         sourceEntryIds: [],
       });
+    },
+
+    /**
+     * Store a derived memory the host already has: a decision, insight, fact…
+     * distilled outside a guide turn (e.g. from an imported conversation). Embeds
+     * its content and links it to the entries it came from (provenance). Pass
+     * `createdAt` when the meaning was formed earlier than now; recency is
+     * measured from it. `runAgent`/`extract` do this for a turn's own artifacts.
+     */
+    storeArtifact: async (params: {
+      contextId: string;
+      type: MemoryArtifactType;
+      content: string;
+      title?: string | null;
+      confidence?: number;
+      tags?: string[];
+      sourceEntryIds: string[];
+      createdAt?: Date;
+    }) => {
+      const embedding = await embeddings.embed(params.content);
+      return store.createArtifact({ ...params, embedding });
     },
 
     /**
