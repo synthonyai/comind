@@ -336,6 +336,40 @@ async function main() {
       await c2.extract(turn.input, "ok"); return l.calls[0]?.prompt ?? ""; })()).includes(`[ID:${sleep.id}] sleep (weight 0.5, ongoing)`));
   }
 
+  // === 9: standing memory — promoted memories reach the guide every turn ====
+  {
+    console.log("[governing] promoted memories in the root and this context reach every reply…");
+    const store = new InMemoryMemoryStore();
+    const embeddings = new StubEmbeddings();
+    const comind = createComind({ userId: "demo", store, embeddings, llm: new StubLLM(out()) });
+    const root = await comind.createContext({ name: "Root", isRoot: true });
+    const ctx = await comind.createContext({ name: "Kitchen", parentId: root.id });
+    const fact = await comind.storeArtifact({ contextId: root.id, type: "FACT", content: "I am allergic to peanuts", sourceEntryIds: [] });
+    const quiet = await comind.storeArtifact({ contextId: root.id, type: "FACT", content: "I own a blue bicycle", sourceEntryIds: [] });
+    const own = await comind.storeArtifact({ contextId: ctx.id, type: "FACT", content: "The oven runs hot", sourceEntryIds: [] });
+    const recalledOnly = await comind.storeArtifact({ contextId: ctx.id, type: "INSIGHT", content: "Baking bread calms me", sourceEntryIds: [] });
+    await comind.promote(fact.id);
+    await comind.promote(own.id);
+
+    const turn = await comind.reply(ctx.id, "The oven runs hot, what should I bake?");
+    for await (const _ of turn.stream) { /* drain */ }
+    const sys = turn.input.prompt.system;
+    check("standing = the promoted ones from the root and this context", turn.input.standing.map((a) => a.content).sort(),
+      ["I am allergic to peanuts", "The oven runs hot"]);
+    checkTrue("the prompt shows them under Standing memory",
+      sys.includes("## Standing memory") && sys.indexOf("## Standing memory") < sys.indexOf("I am allergic to peanuts") && sys.includes("The oven runs hot"));
+    checkTrue("an unpromoted root memory is not standing", !turn.input.standing.some((a) => a.id === quiet.id));
+    checkTrue("a standing memory is not repeated among recalled reflections", !turn.input.recalled.artifacts.some((a) => a.id === own.id));
+    checkTrue("unpromoted memories are still recalled as before", turn.input.recalled.artifacts.some((a) => a.id === recalledOnly.id));
+    await comind.demote(fact.id);
+    const after = await comind.reply(ctx.id, "anything");
+    for await (const _ of after.stream) { /* drain */ }
+    checkTrue("demoted → no longer standing", !after.input.standing.some((a) => a.id === fact.id));
+    const l = new StubLLM(out());
+    await createComind({ userId: "demo", store, embeddings, llm: l }).extract(turn.input, "ok");
+    checkTrue("extraction sees standing memory with ids", (l.calls[0]?.prompt ?? "").includes(`[ID:${fact.id}] I am allergic to peanuts`));
+  }
+
   report();
 }
 

@@ -76,6 +76,7 @@ export async function reply(
         focus: data.focusEntries,
         prompt,
         lens,
+        standing: data.standing,
         recalled: { entries: data.intentionWeighted, artifacts: data.artifacts },
         recent: data.recentContext,
     };

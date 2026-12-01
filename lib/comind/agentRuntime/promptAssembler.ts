@@ -114,10 +114,13 @@ ${items(context?.watchWords ?? [])}`;
 }
 
 function memoryBlock(
-    mem: { artifacts: SeenArtifact[]; relevant: SeenEntry[]; recent: SeenEntry[] },
+    mem: { standing: SeenArtifact[]; artifacts: SeenArtifact[]; relevant: SeenEntry[]; recent: SeenEntry[] },
     withIds: boolean
 ): string {
     const id = (x: { id: string }) => (withIds ? `[ID:${x.id}] ` : '');
+    const standing = mem.standing.length
+        ? `## Standing memory (holds in every exchange, whatever the message)\n${mem.standing.map(a => `${id(a)}${clip(a.content)}`).join('\n')}\n\n`
+        : '';
     const date = (d: Date) => new Date(d).toISOString().slice(0, 10);
     const reflections = mem.artifacts.length
         ? mem.artifacts.map(a => `${id(a)}[${a.type}] (${date(a.createdAt)}, confidence ${Math.round(a.confidence * 100)}%) ${clip(a.content)}`).join('\n')
@@ -129,7 +132,7 @@ function memoryBlock(
         ? mem.recent.map(e => `${id(e)}(${date(e.timestamp)}) ${clip(e.content)}`).join('\n')
         : 'None.';
     return `# Memory
-## Past reflections (derived from earlier exchanges)
+${standing}## Past reflections (derived from earlier exchanges)
 ${reflections}
 
 ## Relevant memories (recalled for this message)
@@ -160,7 +163,7 @@ ${instructions.length ? `# How to work\n${bullets(instructions)}\n\n` : ''}${ONG
 
 ${rootBlock(data.root)}${inheritedBlock(data.inherited)}${frameBlock(data)}
 
-${memoryBlock({ artifacts: data.artifacts, relevant: data.intentionWeighted, recent: data.recentContext }, false)}
+${memoryBlock({ standing: data.standing, artifacts: data.artifacts, relevant: data.intentionWeighted, recent: data.recentContext }, false)}
 
 Reply in plain conversational text.`;
 
@@ -191,7 +194,7 @@ export function assembleExtractionPrompt(input: GuideInput, response: string): s
         ...input.lens.inherited.flatMap(f => goalLines(f.activeGoals)),
         ...(root ? goalLines(root.activeGoals) : []),
     ];
-    const mem = { artifacts: input.recalled.artifacts, relevant: input.recalled.entries, recent: input.recent };
+    const mem = { standing: input.standing ?? [], artifacts: input.recalled.artifacts, relevant: input.recalled.entries, recent: input.recent };
 
     return `You are the memory critic of an AI memory system. Read the exchange below and distil
 any DURABLE meaning worth remembering into typed artifacts.
@@ -221,7 +224,7 @@ from. When an artifact advances an active goal, add 'goalLinks' (the goal's [ID:
 1. Emit several artifacts when the exchange produced several distinct pieces of
    meaning; emit an EMPTY array when nothing genuinely new emerged. No filler.
 2. Consider the whole conversation, not just the last message.
-3. Don't repeat a past reflection unless the exchange changed or confirmed it.
+3. Don't repeat a standing memory or past reflection unless the exchange changed or confirmed it.
 4. In 'usedMemoryIds', list the [ID:…]s of the relevant memories and past reflections
    the Guide's reply actually drew on — what shaped what it said. Leave out anything
    that was recalled but played no part. Empty when the reply used none.

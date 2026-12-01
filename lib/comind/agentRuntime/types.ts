@@ -139,6 +139,11 @@ export interface GuideInput {
     /** The exact system prompt and messages sent to the model. */
     prompt: { system: string; messages: ChatMessage[] };
     lens: TurnLens;
+    /**
+     * Promoted memories from the root, the contexts this one sits in, and this
+     * context — always given to the guide, whatever the message (not recalled).
+     */
+    standing: SeenArtifact[];
     /** Recalled by meaning + intention (after the token budget). */
     recalled: { entries: SeenEntry[]; artifacts: SeenArtifact[] };
     /** The most recent entries in this context (after the token budget). */
@@ -233,6 +238,8 @@ export interface AgentContextData extends FrameData {
     intentionWeighted: SeenEntry[];
     recentContext: SeenEntry[];
     artifacts: SeenArtifact[];
+    /** Promoted memories from the root, inherited contexts and this one — always present. */
+    standing: SeenArtifact[];
     /** The entries this turn is about (kept out of recall; shown to extraction). */
     focusEntries: SeenEntry[];
 }

@@ -1,14 +1,16 @@
 // lib/comind/agentRuntime/dataFetcher.ts
 
-import type { AgentContextData, FrameData, LensItem, SeenEntry } from '@/lib/comind/agentRuntime/types';
+import type { AgentContextData, FrameData, LensItem, SeenArtifact, SeenEntry } from '@/lib/comind/agentRuntime/types';
 import { recallEntriesAndArtifacts } from '@/lib/comind/contextRecall';
-import { loadFrame, loadInheritedFrames, loadRootFrame, type Frame } from '@/lib/comind/continuity';
+import { loadFrame, loadInheritedFrames, loadRootFrame, PROMOTION, type Frame } from '@/lib/comind/continuity';
 import type { RecallDeps } from '@/lib/comind/intentions';
 import type { MemoryStore } from '@/lib/comind/providers';
-import type { Goal, GoverningItem, MemoryEntry } from '@/lib/comind/types';
+import type { Goal, GoverningItem, MemoryArtifact, MemoryEntry } from '@/lib/comind/types';
 
 /** How many recent entries a turn sees from its own context. */
 const RECENT_LIMIT = 5;
+/** How many promoted memories a turn sees from each context (root, inherited, its own). */
+const STANDING_LIMIT = 100;
 
 // Carries the schema's belief signals (`confidence`, `attributionType`) through
 // alongside the intention score — already hydrated on every entry.
@@ -22,6 +24,10 @@ function seenEntry(entry: MemoryEntry & { why?: SeenEntry['why'] }, intention = 
         attribution: entry.attributionType,
         ...(entry.why ? { why: entry.why } : {}),
     };
+}
+
+function standingArtifact(a: MemoryArtifact): SeenArtifact {
+    return { id: a.id, type: a.type, content: a.content, confidence: a.confidence, createdAt: a.createdAt, intention: 0 };
 }
 
 /** Outranking items first, then by priority (stable for ties). */
@@ -111,6 +117,15 @@ export async function getRecallData(params: {
         Promise.all([...focusIds].map(id => store.getMemoryEntry(id))),
     ]);
 
+    // Standing memory: what was promoted in the root, the contexts this one sits
+    // in, and this context. Always present — the guide gets it whatever the
+    // message, so it is kept out of the recalled reflections below.
+    const standingIds = [...(root ? [root.contextId] : []), ...inherited.map(f => f.contextId), contextId];
+    const standing = (await Promise.all(
+        standingIds.map(id => store.listPromotedArtifacts(id, PROMOTION.THRESHOLD, STANDING_LIMIT))
+    )).flat();
+    const standingSet = new Set(standing.map(a => a.id));
+
     const titles = goalTitles([frame, root, ...inherited]);
     return {
         ...frameData(frame, titles),
@@ -119,11 +134,12 @@ export async function getRecallData(params: {
         intentionWeighted: recall.entries
             .filter(e => !focusIds.has(e.id))
             .map(e => seenEntry(e, e.intention)),
-        artifacts: recall.artifacts.map(a => ({
+        artifacts: recall.artifacts.filter(a => !standingSet.has(a.id)).map(a => ({
             id: a.id, type: a.type, content: a.content, confidence: a.confidence,
             createdAt: a.createdAt, intention: a.intention,
             ...(a.why ? { why: a.why } : {}),
         })),
+        standing: standing.map(standingArtifact),
         recentContext: recent
             .filter(e => !focusIds.has(e.id))
             .slice(0, RECENT_LIMIT)
