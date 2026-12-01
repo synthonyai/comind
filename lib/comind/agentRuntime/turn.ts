@@ -62,7 +62,7 @@ export async function reply(
     // Trim the recall-driven blocks BEFORE assembly, so the prompt, activation
     // and the returned input all reflect only what actually went in.
     const data = applyContextTokenBudget(raw, { maxTokens: opts?.tokenBudget });
-    const prompt = assembleGuidePrompt(data, message, history, opts?.instructions);
+    const prompt = assembleGuidePrompt(data, message, history, opts?.instructions, { now: opts?.now, timeZone: opts?.timeZone });
 
     const lens: TurnLens = {
         ...frameLens(data),

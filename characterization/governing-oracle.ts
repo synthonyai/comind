@@ -367,6 +367,10 @@ async function main() {
     checkTrue("demoted → no longer standing", !after.input.standing.some((a) => a.id === fact.id));
     const l = new StubLLM(out());
     await createComind({ userId: "demo", store, embeddings, llm: l }).extract(turn.input, "ok");
+    const dated = await comind.reply(ctx.id, "what day is it?", { now: new Date("2026-12-01T22:30:00Z"), timeZone: "Europe/Istanbul" });
+    for await (const _ of dated.stream) { /* drain */ }
+    checkTrue("the guide is told today's date, in the given time zone",
+      dated.input.prompt.system.includes("Today is Wednesday, December 2, 2026."));
     checkTrue("extraction sees standing memory with ids", (l.calls[0]?.prompt ?? "").includes(`[ID:${fact.id}] I am allergic to peanuts`));
   }
 

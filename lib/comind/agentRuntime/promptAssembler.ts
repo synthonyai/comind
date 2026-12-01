@@ -142,6 +142,12 @@ ${relevant}
 ${recent}`;
 }
 
+/** "Today is Tuesday, December 1, 2026." — in the given time zone (default: the server's). */
+export function todayLine(now: Date = new Date(), timeZone?: string): string {
+    const day = now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone });
+    return `Today is ${day}. Memories are dated: anything said about "today" or "now" in an older memory was true then, not necessarily now.`;
+}
+
 /**
  * The `reply` job's prompt: who the guide is, the governing frames (root first),
  * the recalled memory, and the conversation as real chat messages.
@@ -150,7 +156,8 @@ export function assembleGuidePrompt(
     data: AgentContextData,
     message: string,
     history: ChatMessage[],
-    instructions: string[] = []
+    instructions: string[] = [],
+    when: { now?: Date; timeZone?: string } = {}
 ): { system: string; messages: ChatMessage[] } {
     const name = data.agentProfile?.name || 'Guide';
     const role = data.agentProfile?.description || 'A thoughtful guide for this context.';
@@ -158,6 +165,7 @@ export function assembleGuidePrompt(
     const system = `You are ${name}, the guide for this context. ${role}
 You have a long-term memory of this person's entries and past conversations; use it
 naturally — refer back to what matters, don't recite it.
+${todayLine(when.now, when.timeZone)}
 
 ${instructions.length ? `# How to work\n${bullets(instructions)}\n\n` : ''}${ONGOING_NOTE}
 

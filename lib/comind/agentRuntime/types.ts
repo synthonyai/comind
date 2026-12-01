@@ -64,6 +64,13 @@ export interface TurnOptions {
      * governing frames, apart from what the person set in their contexts.
      */
     instructions?: string[];
+    /**
+     * The moment of the turn (default: now), shown to the guide as today's date
+     * so it can tell what's current from what's past.
+     */
+    now?: Date;
+    /** IANA time zone for that date, e.g. "Europe/Istanbul" (default: the server's). */
+    timeZone?: string;
 }
 
 /** A goal as the guide saw it. `supports` holds the titles of the goals it supports. */
