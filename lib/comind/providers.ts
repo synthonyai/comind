@@ -582,7 +582,7 @@ export interface EmbeddingProvider {
  * Reserved for jobs the library will add: `coherence`, `loop-closing`. A host may
  * route its OWN jobs through the same provider under its own names.
  */
-export type LibraryJob = 'reply' | 'extraction' | 'summary' | 'drafting' | 'names' | 'coherence' | 'loop-closing';
+export type LibraryJob = 'reply' | 'extraction' | 'summary' | 'drafting' | 'names' | 'coherence' | 'loop-closing' | 'reflection';
 export type LLMJob = LibraryJob | (string & {});
 
 /** One message in a conversation. */

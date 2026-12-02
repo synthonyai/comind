@@ -361,6 +361,16 @@ export function createComind(config: CreateComindConfig) {
       return checkCoherence(input, { store, llm });
     },
 
+    /**
+     * A reflection on a stretch of time (e.g. a week): reads everything recorded
+     * in it plus the active goals, and writes a note in the shape `instructions`
+     * asks for. Stores nothing.
+     */
+    writeReflection: async (input: import('@/lib/comind/reflection').ReflectionInput) => {
+      const { writeReflection } = await import('@/lib/comind/reflection');
+      return writeReflection(input, { store, llm });
+    },
+
     /** Governing changes the mind proposes, waiting for the person's OK. */
     suggestions: {
       add: (contextId: string, s: {

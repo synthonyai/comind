@@ -87,6 +87,10 @@ export type { Lookup, MemoryToolOptions } from "@/lib/comind/memoryTools";
 export { checkCoherence, coherencePrompt, MAX_LIVING } from "@/lib/comind/coherence";
 export type { CoherenceInput, CoherenceFinding, CoherenceResult, CoherenceStrength } from "@/lib/comind/coherence";
 
+// --- Reflection on a stretch of time (e.g. a weekly note). ---
+export { writeReflection, reflectionPrompt } from "@/lib/comind/reflection";
+export type { ReflectionInput, Reflection } from "@/lib/comind/reflection";
+
 // --- Capture-time importance seeding (v0.2 item E). The semantic goal-alignment
 //     blend that seeds importanceScore at capture; `storeMemory` applies it, and
 //     it's exported so a host can seed importance on its own writes too. ---
