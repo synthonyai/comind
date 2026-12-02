@@ -78,6 +78,10 @@ export type { ActivationSignals, ActivatedSignals } from "@/lib/comind/activatio
 //     same on every backend), and name-spotting in text. ---
 export { memoryMentions, mentions, findNamesInText, nameRarity } from "@/lib/comind/names";
 
+// --- The coherence check (what lines up with the goals, and what drifts). ---
+export { checkCoherence, coherencePrompt } from "@/lib/comind/coherence";
+export type { CoherenceInput, CoherenceFinding, CoherenceResult, CoherenceStrength } from "@/lib/comind/coherence";
+
 // --- Capture-time importance seeding (v0.2 item E). The semantic goal-alignment
 //     blend that seeds importanceScore at capture; `storeMemory` applies it, and
 //     it's exported so a host can seed importance on its own writes too. ---

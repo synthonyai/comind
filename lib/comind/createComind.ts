@@ -350,6 +350,17 @@ export function createComind(config: CreateComindConfig) {
       return draftGoverning(params, { store, llm });
     },
 
+    /**
+     * The coherence check: what in this text shows a goal's drifting or living
+     * signs (or clearly conflicts with a goal that has none). `parts` are read
+     * together (e.g. a day's plan and what happened); each finding points to one.
+     * The root's goals always apply, plus those of `contextIds`. Stores nothing.
+     */
+    checkCoherence: async (input: import('@/lib/comind/coherence').CoherenceInput) => {
+      const { checkCoherence } = await import('@/lib/comind/coherence');
+      return checkCoherence(input, { store, llm });
+    },
+
     /** Governing changes the mind proposes, waiting for the person's OK. */
     suggestions: {
       add: (contextId: string, s: {
