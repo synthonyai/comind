@@ -88,6 +88,13 @@ export interface MemoryEntry {
   sourceType?: string | null;
   sourceId?: string | null;
   sourceUri?: string | null;
+
+  /**
+   * Found only from its own context: recall from any other context leaves it out
+   * (e.g. a full copy of something whose parts are also stored where they belong,
+   * so the other contexts don't find the same words twice). Default false.
+   */
+  homeOnly?: boolean;
 }
 
 // ---------------------------------------------------------------------------

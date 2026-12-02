@@ -70,6 +70,13 @@ export interface NewMemoryEntry {
   sourceType?: string | null;
   sourceId?: string | null;
   sourceUri?: string | null;
+
+  /**
+   * Found only from its own context: recall from any other context leaves it out
+   * (e.g. a full copy of something whose parts are also stored where they belong,
+   * so the other contexts don't find the same words twice). Default false.
+   */
+  homeOnly?: boolean;
 }
 
 /** Mutable fields on an existing memory entry. */
@@ -99,6 +106,11 @@ export interface SimilaritySearch {
   tagsAny?: string[];
   /** Candidate pool size (orchestration reranks + trims afterward). */
   limit?: number;
+  /**
+   * Where the search is made from. A `homeOnly` entry is returned only when this
+   * is its context (and never when this is omitted).
+   */
+  homeContextId?: string | null;
 }
 
 /** One nearest-neighbour result: the full entry plus its raw distance. */
@@ -145,6 +157,8 @@ export interface NameSearch {
   contextId?: string | null;
   /** Per table. */
   limit?: number;
+  /** Where the search is made from: `homeOnly` entries elsewhere are left out (as in `SimilaritySearch`). */
+  homeContextId?: string | null;
 }
 
 /** Memories found by name. Rows carry their stored `embedding` (recall scores them by meaning too). */

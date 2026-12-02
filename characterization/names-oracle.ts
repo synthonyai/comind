@@ -128,6 +128,22 @@ async function main() {
     checkTrue("a name every memory mentions adds nothing", r.entries.every((e) => e.why?.signals.names.value === 0));
   }
 
+  // === 5: home-only memories ==============================================
+  {
+    console.log("[names] home-only memories…");
+    const store = new InMemoryMemoryStore();
+    const embeddings = new StubEmbeddings();
+    const home = await store.createContext({ name: "Days" });
+    const away = await store.createContext({ name: "Health" });
+    const comind = createComind({ userId: "demo", store, embeddings, llm: new NamesLLM([]) });
+    const full = await comind.storeMemory({ contextId: home.id, content: "Went to the gym with Mara, then planned the week.", homeOnly: true });
+    const part = await comind.storeMemory({ contextId: away.id, content: "Went to the gym with Mara." });
+    const fromHome = (await comind.recall(home.id, "the gym with Mara")).entries.map((e) => e.id);
+    const fromAway = (await comind.recall(away.id, "the gym with Mara")).entries.map((e) => e.id);
+    checkTrue("a home-only memory is found from its own context", fromHome.includes(full.id), fromHome);
+    checkTrue("…but not from another (by meaning or by name)", !fromAway.includes(full.id) && fromAway.includes(part.id), fromAway);
+  }
+
   report();
 }
 

@@ -607,6 +607,7 @@ export async function searchWithIntention(
       contextId: searchFilters.contextId,
       tagsAny: searchFilters.tagsAny,
       limit: searchFilters.limit,
+      homeContextId: contextId,
     }),
     store.searchSimilarArtifacts({
       vector,
@@ -663,7 +664,7 @@ export async function searchWithIntention(
   const messageNames = findNamesInText(query, await store.listKnownNames());
   if (messageNames.length > 0) {
     const [byName, counts] = await Promise.all([
-      store.searchByNames({ names: messageNames, contextId: searchFilters.contextId, limit: searchFilters.limit }),
+      store.searchByNames({ names: messageNames, contextId: searchFilters.contextId, limit: searchFilters.limit, homeContextId: contextId }),
       store.countNames(messageNames),
     ]);
     const seen = new Set(candidates.map((c) => c.id));

@@ -130,6 +130,7 @@ export class InMemoryMemoryStore implements MemoryStore {
       sourceType: input.sourceType ?? null,
       sourceId: input.sourceId ?? null,
       sourceUri: input.sourceUri ?? null,
+      homeOnly: input.homeOnly ?? false,
     };
     this.entries.set(entry.id, entry);
     return { ...entry };
@@ -175,6 +176,7 @@ export class InMemoryMemoryStore implements MemoryStore {
     const hits: SimilarityHit[] = [];
     for (const entry of this.entries.values()) {
       if (query.contextId && entry.contextId !== query.contextId) continue;
+      if (entry.homeOnly && entry.contextId !== query.homeContextId) continue; // found only from its own context
       if (want && !entry.tags.some((t) => want.has(t))) continue;
       const distance = cosineDistance(entry.embedding, query.vector);
       if (distance === null) continue; // never-embedded: can't rank
@@ -241,7 +243,7 @@ export class InMemoryMemoryStore implements MemoryStore {
     const hit = (m: { contextId: string; content: string; names: string[] }) =>
       (!query.contextId || m.contextId === query.contextId) && query.names.some((n) => memoryMentions(m, n));
     return {
-      entries: [...this.entries.values()].filter(hit).slice(0, limit).map((e) => ({ ...e })),
+      entries: [...this.entries.values()].filter((e) => hit(e) && (!e.homeOnly || e.contextId === query.homeContextId)).slice(0, limit).map((e) => ({ ...e })),
       artifacts: [...this.artifacts.values()].filter(hit).slice(0, limit)
         .map((a) => ({ artifact: { ...a }, sourceEntryIds: [...(this.artifactSources.get(a.id) ?? [])] })),
     };

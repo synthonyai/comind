@@ -96,6 +96,8 @@ export function createComind(config: CreateComindConfig) {
       timestamp?: Date;
       /** Where it came from, in the host's terms: the item's id in its source system (e.g. an imported note's id). */
       sourceId?: string;
+      /** Found only from its own context (see `MemoryEntry.homeOnly`). */
+      homeOnly?: boolean;
     }) => {
       const embedding = await embeddings.embed(params.content);
       const importanceScore =
@@ -125,6 +127,7 @@ export function createComind(config: CreateComindConfig) {
         embedding,
         ...(params.timestamp ? { timestamp: params.timestamp } : {}),
         ...(params.sourceId ? { sourceId: params.sourceId } : {}),
+        ...(params.homeOnly ? { homeOnly: true } : {}),
       });
       for (const link of params.links ?? []) {
         await store.createLink({ fromId: entry.id, attributionType: 'USER_EXPLICIT', ...link });
