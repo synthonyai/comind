@@ -68,7 +68,10 @@ export function createComind(config: CreateComindConfig) {
      * (v0.2 item E) from a semantic goal-alignment blend — cosine between the new
      * memory and the context's active goals / seed-intent, computed on the fly and
      * not stored — killing the flat-0.5 cold-start. A caller-supplied score always
-     * wins (explicit intent over the heuristic).
+     * wins (explicit intent over the heuristic). `importanceBoost` instead nudges
+     * the seeded score up (or down) when the host knows a kind of memory matters
+     * more, e.g. a person's own reflection over a logistics note, without giving
+     * up the seeding.
      */
     storeMemory: async (params: {
       contextId: string;
@@ -77,6 +80,8 @@ export function createComind(config: CreateComindConfig) {
       tags?: string[];
       sourceType?: string;
       importanceScore?: number;
+      /** Added to the seeded score, kept within [0,1]. Ignored when `importanceScore` is given. */
+      importanceBoost?: number;
       attributionType?: AttributionType;
       confidence?: number;
       /**
@@ -95,13 +100,19 @@ export function createComind(config: CreateComindConfig) {
       const embedding = await embeddings.embed(params.content);
       const importanceScore =
         params.importanceScore ??
-        (await seedCaptureImportance({
-          contextId: params.contextId,
-          entryEmbedding: embedding,
-          attributionType: params.attributionType,
-          confidence: params.confidence,
-          deps: { store, embeddings },
-        }));
+        Math.max(
+          0,
+          Math.min(
+            1,
+            (await seedCaptureImportance({
+              contextId: params.contextId,
+              entryEmbedding: embedding,
+              attributionType: params.attributionType,
+              confidence: params.confidence,
+              deps: { store, embeddings },
+            })) + (params.importanceBoost ?? 0),
+          ),
+        );
       const entry = await store.createMemoryEntry({
         contextId: params.contextId,
         type: params.type ?? 'NOTE',

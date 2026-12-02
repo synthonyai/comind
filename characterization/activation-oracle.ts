@@ -17,9 +17,9 @@
  * Usage: npm run characterize:activation
  */
 
-import { ACTIVATION } from "@/lib/comind";
+import { ACTIVATION, createComind, type LLMProvider } from "@/lib/comind";
 import { InMemoryMemoryStore } from "@/demo/inMemoryStore";
-import { makeChecker } from "@/characterization/stubs";
+import { StubEmbeddings, makeChecker } from "@/characterization/stubs";
 
 async function main() {
   const { check, checkTrue, report } = makeChecker("activation");
@@ -97,6 +97,21 @@ async function main() {
   checkTrue("artifact lastActivatedAt set", art1.lastActivatedAt !== null);
 
   check("artifact empty ids updates 0 rows", await store.activateArtifacts([]), 0);
+
+  // --- Capture importance: a host's boost nudges the seeded score, within [0,1] ---
+  {
+    const s2 = new InMemoryMemoryStore();
+    const c2 = await s2.createContext({ name: "Importance Context" });
+    const noLLM = {} as LLMProvider; // storeMemory never calls the model
+    const comind = createComind({ userId: "demo", store: s2, embeddings: new StubEmbeddings(), llm: noLLM });
+    const plain = await comind.storeMemory({ contextId: c2.id, content: "Went to the gym." });
+    const boosted = await comind.storeMemory({ contextId: c2.id, content: "Went to the gym.", importanceBoost: 0.15 });
+    const capped = await comind.storeMemory({ contextId: c2.id, content: "Went to the gym.", importanceBoost: 5 });
+    const pinned = await comind.storeMemory({ contextId: c2.id, content: "Went to the gym.", importanceScore: 0.3, importanceBoost: 0.15 });
+    check("importanceBoost adds to the seeded score", Math.round((boosted.importanceScore - plain.importanceScore) * 100) / 100, 0.15);
+    check("…kept within [0,1]", capped.importanceScore, 1);
+    check("a pinned importanceScore wins; the boost is ignored", pinned.importanceScore, 0.3);
+  }
 
   report();
 }
