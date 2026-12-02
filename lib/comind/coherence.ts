@@ -84,6 +84,11 @@ async function goalsFor(store: MemoryStore, contextIds: string[]): Promise<Liste
   return out;
 }
 
+/** The most "living" findings one check reports (the clearest; 2026-12-02 test run: more read as stretched). */
+export const MAX_LIVING = 2;
+
+const RANK: Record<CoherenceStrength, number> = { high: 0, medium: 1, low: 2 };
+
 export function coherencePrompt(input: CoherenceInput, listed: Listed[]): string {
   const goals = listed
     .map((l, gi) => {
@@ -114,7 +119,9 @@ ${parts}
 - drift: a drifting sign shows in what they wrote. Give the goal (its G number), the sign's
   number, and the words that show it. For a goal with no drifting signs, report only a clear,
   direct conflict (e.g. "skipped the workout" against "work out every morning"); then sign = null.
-- living: a living sign shows in what they wrote. Same fields.
+- living: a living sign clearly shows in what they wrote. Same fields. Only a plain, direct match:
+  the words do what the sign says, not something loosely related or a stretch of its theme. At most
+  ${MAX_LIVING} in all; pick the clearest.
 - part: the P number the words come from (null only if it needs several parts together, e.g. a
   plan in one part and what happened in another).
 - evidence: their words, copied exactly (short).
@@ -169,5 +176,7 @@ export async function checkCoherence(
       outranks: l.outranks,
     });
   }
-  return { findings, goalsChecked: listed.length };
+  // Living findings: the clearest few only.
+  const living = findings.filter((f) => f.kind === 'living').sort((a, b) => RANK[a.strength] - RANK[b.strength]).slice(0, MAX_LIVING);
+  return { findings: findings.filter((f) => f.kind === 'drift' || living.includes(f)), goalsChecked: listed.length };
 }

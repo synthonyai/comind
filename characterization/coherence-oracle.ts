@@ -7,12 +7,13 @@
  *      part → the caller's part id. Numbers that don't exist are dropped; a living
  *      finding needs a sign.
  *   3. A drift on a goal that outranks (the root's) is never weaker than medium.
- *   4. Nothing to check → no model call.
+ *   4. At most MAX_LIVING living findings, the clearest kept.
+ *   5. Nothing to check → no model call.
  *
  * Usage: npm run characterize:coherence
  */
 
-import { createComind, type LLMProvider, type LLMJob } from "@/lib/comind";
+import { createComind, MAX_LIVING, type LLMProvider, type LLMJob } from "@/lib/comind";
 import { InMemoryMemoryStore } from "@/demo/inMemoryStore";
 import { StubEmbeddings, makeChecker } from "@/characterization/stubs";
 
@@ -70,6 +71,19 @@ async function main() {
   check("a clear conflict with a sign-less goal has no sign", [conflict.goalId, conflict.sign, conflict.outranks], [gym.id, null, false]);
   check("a living sign is noted too", [living.kind, living.sign], ["living", "I gave one thing my full attention"]);
   check("it reports how many goals it checked", r.goalsChecked, 2);
+
+  // Too many living findings → only the clearest MAX_LIVING survive (drifts all stay).
+  const lively = new ScriptedLLM({
+    findings: [
+      { kind: "living", part: 1, goal: 0, sign: 0, evidence: "a", why: ".", strength: "low" },
+      { kind: "living", part: 0, goal: 0, sign: 0, evidence: "b", why: ".", strength: "high" },
+      { kind: "living", part: 1, goal: 0, sign: 0, evidence: "c", why: ".", strength: "medium" },
+      { kind: "drift", part: 1, goal: 1, sign: null, evidence: "d", why: ".", strength: "low" },
+    ],
+  });
+  const r3 = await createComind({ userId: "demo", store, embeddings: new StubEmbeddings(), llm: lively }).checkCoherence({ parts, contextIds: [health.id] });
+  check(`at most ${MAX_LIVING} living findings, the clearest; drifts all stay`, r3.findings.map((f) => f.evidence), ["b", "c", "d"]);
+  checkTrue("the prompt asks for plain matches only", (lively.prompts[0] ?? "").includes("not something loosely related"));
 
   const quiet = new ScriptedLLM({ findings: [] });
   const r2 = await createComind({ userId: "demo", store, embeddings: new StubEmbeddings(), llm: quiet }).checkCoherence({ parts: [{ id: "a", text: "  " }], contextIds: [health.id] });

@@ -79,7 +79,7 @@ export type { ActivationSignals, ActivatedSignals } from "@/lib/comind/activatio
 export { memoryMentions, mentions, findNamesInText, nameRarity } from "@/lib/comind/names";
 
 // --- The coherence check (what lines up with the goals, and what drifts). ---
-export { checkCoherence, coherencePrompt } from "@/lib/comind/coherence";
+export { checkCoherence, coherencePrompt, MAX_LIVING } from "@/lib/comind/coherence";
 export type { CoherenceInput, CoherenceFinding, CoherenceResult, CoherenceStrength } from "@/lib/comind/coherence";
 
 // --- Capture-time importance seeding (v0.2 item E). The semantic goal-alignment
