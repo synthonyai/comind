@@ -32,6 +32,7 @@ export type {
   MemoryStore,
   EmbeddingProvider,
   LLMProvider,
+  LLMTool,
   NewMemoryEntry,
   MemoryEntryPatch,
   MemoryEntryFilters,
@@ -77,6 +78,10 @@ export type { ActivationSignals, ActivatedSignals } from "@/lib/comind/activatio
 //     MemoryStore applies it in searchByNames / countNames, so recall behaves the
 //     same on every backend), and name-spotting in text. ---
 export { memoryMentions, mentions, findNamesInText, nameRarity } from "@/lib/comind/names";
+
+// --- Memory tools: the guide looks things up mid-reply (TurnOptions.memoryTools). ---
+export { memoryToolSpecs, memoryToolRunner, memoryToolsNote } from "@/lib/comind/memoryTools";
+export type { Lookup, MemoryToolOptions } from "@/lib/comind/memoryTools";
 
 // --- The coherence check (what lines up with the goals, and what drifts). ---
 export { checkCoherence, coherencePrompt, MAX_LIVING } from "@/lib/comind/coherence";

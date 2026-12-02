@@ -20,6 +20,7 @@ import { assembleExtractionPrompt, assembleGuidePrompt } from '@/lib/comind/agen
 import { getRecallData } from '@/lib/comind/agentRuntime/dataFetcher';
 import { applyContextTokenBudget } from '@/lib/comind/agentRuntime/tokenBudget';
 import type { EmbeddingProvider, LLMProvider, MemoryStore } from '@/lib/comind/providers';
+import { memoryToolRunner, memoryToolSpecs, memoryToolsNote } from '@/lib/comind/memoryTools';
 import type { IntentionSettings } from '@/lib/comind/intentions';
 
 export interface TurnDeps {
@@ -81,8 +82,23 @@ export async function reply(
         recent: data.recentContext,
     };
 
+    // The memory tools: the guide may look things up mid-reply (a provider that can't, just replies).
+    const tools = opts?.memoryTools;
+    if (tools && llm.streamWithTools) {
+        const contexts = await store.listContexts();
+        const runner = memoryToolRunner({ store, embeddings }, contexts, tools);
+        const maxRounds = tools.maxLookups ?? 3;
+        const system = `${prompt.system}\n\n${memoryToolsNote(maxRounds, opts?.now ?? new Date())}`;
+        input.prompt = { ...prompt, system };
+        const stream = llm.streamWithTools({
+            job: 'reply', system, messages: prompt.messages, temperature: 0.7,
+            tools: memoryToolSpecs(contexts, tools), runTool: runner.run, maxRounds,
+        });
+        return { input, stream, lookups: runner.lookups };
+    }
+
     const stream = llm.streamText({ job: 'reply', system: prompt.system, messages: prompt.messages, temperature: 0.7 });
-    return { input, stream };
+    return { input, stream, lookups: [] };
 }
 
 /**

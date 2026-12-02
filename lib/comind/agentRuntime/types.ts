@@ -1,3 +1,4 @@
+import type { Lookup, MemoryToolOptions } from '@/lib/comind/memoryTools';
 // lib/comind/agentRuntime/types.ts
 import { z } from 'zod';
 import type { AttributionType, GoverningItem } from '@/lib/comind/types';
@@ -71,6 +72,12 @@ export interface TurnOptions {
     now?: Date;
     /** IANA time zone for that date, e.g. "Europe/Istanbul" (default: the server's). */
     timeZone?: string;
+    /**
+     * Let the guide look through memory itself mid-reply (the memory tools:
+     * search, list a period, read one in full). Needs an LLM provider with
+     * `streamWithTools`; without one the reply runs as usual.
+     */
+    memoryTools?: MemoryToolOptions;
 }
 
 /** A goal as the guide saw it. `supports` holds the titles of the goals it supports. */
@@ -162,6 +169,8 @@ export interface ReplyTurn {
     input: GuideInput;
     /** The reply, chunk by chunk. Consume it once. */
     stream: AsyncIterable<string>;
+    /** The memory-tool lookups the guide made, filled in as the stream runs (empty without `memoryTools`). */
+    lookups: Lookup[];
 }
 
 /** What `extract` derived and wrote back. */

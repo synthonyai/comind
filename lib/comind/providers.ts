@@ -93,8 +93,14 @@ export interface MemoryEntryPatch {
 
 /** Plain (non-similarity) listing filters. */
 export interface MemoryEntryFilters {
-  contextId: string;
+  /** One context's entries; omit for every context (home-only entries included: a listing is asked for on purpose). */
+  contextId?: string;
   tagsAny?: string[];
+  /** Only entries whose `timestamp` is at or after `from` and before `to`. */
+  from?: Date;
+  to?: Date;
+  /** Newest first (default) or oldest first. */
+  order?: 'newest' | 'oldest';
   limit?: number;
 }
 
@@ -111,6 +117,14 @@ export interface SimilaritySearch {
    * is its context (and never when this is omitted).
    */
   homeContextId?: string | null;
+  /**
+   * Return home-only entries whatever context the search is made from — a
+   * deliberate lookup (memory tools), not the automatic recall before a reply.
+   */
+  anyHome?: boolean;
+  /** Only memories from this time (entries by `timestamp`, artifacts by `createdAt`): at or after `from`, before `to`. */
+  from?: Date;
+  to?: Date;
 }
 
 /** One nearest-neighbour result: the full entry plus its raw distance. */
@@ -485,6 +499,8 @@ export interface MemoryStore {
   // --- Context, goals & agent profile (so the library is self-contained) ---
   createContext(input: NewContext): Promise<Context>;
   getContext(id: string): Promise<Context | null>;
+  /** Every active context (the memory tools name them, and find them by name). */
+  listContexts(): Promise<Context[]>;
   updateContext(id: string, patch: ContextPatch): Promise<Context>;
   /** The context marked `isRoot` for this store's scope. Null if none. */
   getRootContextId(): Promise<string | null>;
@@ -596,4 +612,29 @@ export interface LLMProvider {
     messages: ChatMessage[];
     temperature?: number;
   }): AsyncIterable<string>;
+
+  /**
+   * Optional: stream a reply while the model may call tools (the memory tools).
+   * The provider runs the loop: when the model calls a tool it awaits `runTool`
+   * and hands the result back, then carries on, until the model answers.
+   * `maxRounds` caps how many times the model may call tools; after that it must
+   * answer without them. Yields only the reply's text. A provider without it
+   * means the guide can't look things up (the library falls back to `streamText`).
+   */
+  streamWithTools?(params: {
+    job: LLMJob;
+    system: string;
+    messages: ChatMessage[];
+    tools: LLMTool[];
+    runTool: (call: { name: string; input: unknown }) => Promise<string>;
+    maxRounds: number;
+    temperature?: number;
+  }): AsyncIterable<string>;
+}
+
+/** A tool the model may call: a name, what it's for, and its input as JSON Schema. */
+export interface LLMTool {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
 }

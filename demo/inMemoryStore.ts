@@ -159,12 +159,15 @@ export class InMemoryMemoryStore implements MemoryStore {
   }
 
   async listMemoryEntries(filters: MemoryEntryFilters): Promise<MemoryEntry[]> {
-    let rows = [...this.entries.values()].filter((e) => e.contextId === filters.contextId);
+    let rows = [...this.entries.values()].filter((e) => !filters.contextId || e.contextId === filters.contextId);
     if (filters.tagsAny?.length) {
       const want = new Set(filters.tagsAny);
       rows = rows.filter((e) => e.tags.some((t) => want.has(t)));
     }
-    rows.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
+    if (filters.from) rows = rows.filter((e) => e.timestamp >= filters.from!);
+    if (filters.to) rows = rows.filter((e) => e.timestamp < filters.to!);
+    const dir = filters.order === 'oldest' ? -1 : 1;
+    rows.sort((a, b) => dir * (b.timestamp.getTime() - a.timestamp.getTime()));
     if (filters.limit != null) rows = rows.slice(0, filters.limit);
     return rows.map((e) => ({ ...e }));
   }
@@ -176,7 +179,9 @@ export class InMemoryMemoryStore implements MemoryStore {
     const hits: SimilarityHit[] = [];
     for (const entry of this.entries.values()) {
       if (query.contextId && entry.contextId !== query.contextId) continue;
-      if (entry.homeOnly && entry.contextId !== query.homeContextId) continue; // found only from its own context
+      if (entry.homeOnly && !query.anyHome && entry.contextId !== query.homeContextId) continue; // found only from its own context
+      if (query.from && entry.timestamp < query.from) continue;
+      if (query.to && entry.timestamp >= query.to) continue;
       if (want && !entry.tags.some((t) => want.has(t))) continue;
       const distance = cosineDistance(entry.embedding, query.vector);
       if (distance === null) continue; // never-embedded: can't rank
@@ -194,6 +199,8 @@ export class InMemoryMemoryStore implements MemoryStore {
     for (const artifact of this.artifacts.values()) {
       if (query.contextId && artifact.contextId !== query.contextId) continue;
       if (want && !artifact.tags.some((t) => want.has(t))) continue;
+      if (query.from && artifact.createdAt < query.from) continue;
+      if (query.to && artifact.createdAt >= query.to) continue;
       const distance = cosineDistance(artifact.embedding, query.vector);
       if (distance === null) continue;
       hits.push({
@@ -403,6 +410,10 @@ export class InMemoryMemoryStore implements MemoryStore {
     const defined = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
     Object.assign(c, defined);
     return clone(c);
+  }
+
+  async listContexts(): Promise<Context[]> {
+    return [...this.contexts.values()].map(clone);
   }
 
   async getRootContextId(): Promise<string | null> {
