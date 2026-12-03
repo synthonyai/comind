@@ -125,6 +125,7 @@ export type {
   ExtractionOutput,
   ExtractionResult,
   TurnOptions,
+  HostTools,
   GuideInput,
   ReplyTurn,
   TurnLens,

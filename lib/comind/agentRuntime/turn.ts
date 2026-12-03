@@ -82,19 +82,30 @@ export async function reply(
         recent: data.recentContext,
     };
 
-    // The memory tools: the guide may look things up mid-reply (a provider that can't, just replies).
+    // Tools: the memory tools (the guide may look things up mid-reply) and the
+    // host's own. A provider that can't use tools just replies.
     const tools = opts?.memoryTools;
-    if (tools && llm.streamWithTools) {
-        const contexts = await store.listContexts();
-        const runner = memoryToolRunner({ store, embeddings }, contexts, tools);
-        const maxRounds = tools.maxLookups ?? 3;
-        const system = `${prompt.system}\n\n${memoryToolsNote(maxRounds, opts?.now ?? new Date())}`;
+    const host = opts?.hostTools;
+    if ((tools || host?.tools.length) && llm.streamWithTools) {
+        const contexts = tools ? await store.listContexts() : [];
+        const runner = tools ? memoryToolRunner({ store, embeddings }, contexts, tools) : null;
+        const hostNames = new Set(host?.tools.map(t => t.name) ?? []);
+        const maxRounds = (tools ? tools.maxLookups ?? 3 : 0) + (host?.tools.length ? host.maxRounds ?? 4 : 0);
+        const notes = [
+            ...(tools ? [memoryToolsNote(tools.maxLookups ?? 3, opts?.now ?? new Date())] : []),
+            ...(host?.note ? [host.note] : []),
+        ];
+        const system = `${prompt.system}\n\n${notes.join('\n\n')}`;
         input.prompt = { ...prompt, system };
         const stream = llm.streamWithTools({
             job: 'reply', system, messages: prompt.messages, temperature: 0.7,
-            tools: memoryToolSpecs(contexts, tools), runTool: runner.run, maxRounds,
+            tools: [...(tools ? memoryToolSpecs(contexts, tools) : []), ...(host?.tools ?? [])],
+            runTool: (call) => hostNames.has(call.name)
+                ? host!.run(call)
+                : runner ? runner.run(call) : Promise.resolve(`No tool named ${call.name}.`),
+            maxRounds,
         });
-        return { input, stream, lookups: runner.lookups };
+        return { input, stream, lookups: runner?.lookups ?? [] };
     }
 
     const stream = llm.streamText({ job: 'reply', system: prompt.system, messages: prompt.messages, temperature: 0.7 });

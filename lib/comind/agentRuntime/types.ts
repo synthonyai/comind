@@ -1,4 +1,5 @@
 import type { Lookup, MemoryToolOptions } from '@/lib/comind/memoryTools';
+import type { LLMTool } from '@/lib/comind/providers';
 // lib/comind/agentRuntime/types.ts
 import { z } from 'zod';
 import type { AttributionType, GoverningItem } from '@/lib/comind/types';
@@ -78,6 +79,24 @@ export interface TurnOptions {
      * `streamWithTools`; without one the reply runs as usual.
      */
     memoryTools?: MemoryToolOptions;
+    /**
+     * The host's own tools for this reply, beside the memory tools: things the
+     * host owns and the guide may read or change (files, other apps, ...). The
+     * library passes each call through to `run` untouched. Needs an LLM provider
+     * with `streamWithTools`; without one the reply runs as usual.
+     */
+    hostTools?: HostTools;
+}
+
+/** Tools the host gives the guide for one reply (`TurnOptions.hostTools`). */
+export interface HostTools {
+    tools: LLMTool[];
+    /** Runs one call and returns plain text for the model (an error message is fine). */
+    run: (call: { name: string; input: unknown }) => Promise<string>;
+    /** What the guide should know about these tools; added to its instructions. */
+    note?: string;
+    /** How many rounds of these calls one reply may make (default 4), on top of the memory lookups. */
+    maxRounds?: number;
 }
 
 /** A goal as the guide saw it. `supports` holds the titles of the goals it supports. */
