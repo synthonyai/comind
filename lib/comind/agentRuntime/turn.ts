@@ -58,12 +58,15 @@ export async function reply(
     const history = opts?.history ?? [];
 
     const raw = await getRecallData({
-        userId, contextId, message, focusEntryIds: opts?.focusEntryIds, deps: { store, embeddings, intention },
+        userId, contextId, message, focusEntryIds: opts?.focusEntryIds, recentLimit: opts?.recentLimit, deps: { store, embeddings, intention },
     });
     // Trim the recall-driven blocks BEFORE assembly, so the prompt, activation
     // and the returned input all reflect only what actually went in.
     const data = applyContextTokenBudget(raw, { maxTokens: opts?.tokenBudget });
-    const prompt = assembleGuidePrompt(data, message, history, opts?.instructions, { now: opts?.now, timeZone: opts?.timeZone });
+    const assembled = assembleGuidePrompt(data, message, history, opts?.instructions, { now: opts?.now, timeZone: opts?.timeZone });
+    // The host's final instructions go last (after any tool notes, below).
+    const closing = opts?.finalInstructions?.length ? `\n\n${opts.finalInstructions.join('\n\n')}` : '';
+    const prompt = { ...assembled, system: assembled.system + closing };
 
     const lens: TurnLens = {
         ...frameLens(data),
@@ -95,7 +98,7 @@ export async function reply(
             ...(tools ? [memoryToolsNote(tools.maxLookups ?? 3, opts?.now ?? new Date())] : []),
             ...(host?.note ? [host.note] : []),
         ];
-        const system = `${prompt.system}\n\n${notes.join('\n\n')}`;
+        const system = `${assembled.system}${notes.length ? `\n\n${notes.join('\n\n')}` : ''}${closing}`;
         input.prompt = { ...prompt, system };
         const stream = llm.streamWithTools({
             job: 'reply', system, messages: prompt.messages, temperature: 0.7,

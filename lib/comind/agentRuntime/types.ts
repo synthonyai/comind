@@ -61,11 +61,23 @@ export interface TurnOptions {
     /** Token budget for the recall-driven memory blocks (default 4000). */
     tokenBudget?: number;
     /**
+     * How many of this context's most recent entries the guide sees, beside
+     * recall (default 5). 0 leaves them out, e.g. when the host already gives
+     * the guide those entries another way.
+     */
+    recentLimit?: number;
+    /**
      * The host application's standing instructions for the guide — its house
      * rules (tone, how to raise a clash, what never to do). Shown before the
      * governing frames, apart from what the person set in their contexts.
      */
     instructions?: string[];
+    /**
+     * Host instructions placed at the very end of the system prompt, after the
+     * memory and the tool notes — the last thing the guide reads before the
+     * conversation. For what must be followed closely (a routine, a checklist).
+     */
+    finalInstructions?: string[];
     /**
      * The moment of the turn (default: now), shown to the guide as today's date
      * so it can tell what's current from what's past.

@@ -129,17 +129,14 @@ function memoryBlock(
         ? mem.relevant.map(e => `${id(e)}(${date(e.timestamp)}) ${clip(e.content)}`).join('\n')
         : 'None found.';
     const recent = mem.recent.length
-        ? mem.recent.map(e => `${id(e)}(${date(e.timestamp)}) ${clip(e.content)}`).join('\n')
-        : 'None.';
+        ? `\n\n## Recent entries in this context\n${mem.recent.map(e => `${id(e)}(${date(e.timestamp)}) ${clip(e.content)}`).join('\n')}`
+        : '';
     return `# Memory
 ${standing}## Past reflections (derived from earlier exchanges)
 ${reflections}
 
 ## Relevant memories (recalled for this message)
-${relevant}
-
-## Recent entries in this context
-${recent}`;
+${relevant}${recent}`;
 }
 
 /** "Today is Tuesday, December 1, 2026." — in the given time zone (default: the server's). */

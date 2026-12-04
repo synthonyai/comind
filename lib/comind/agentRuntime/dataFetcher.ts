@@ -91,9 +91,12 @@ export async function getRecallData(params: {
     contextId: string;
     message: string;
     focusEntryIds?: string[];
+    /** How many recent entries to include (default 5; 0 for none). */
+    recentLimit?: number;
     deps: RecallDeps;
 }): Promise<AgentContextData> {
     const { userId, contextId, message, deps } = params;
+    const recentLimit = Math.max(0, params.recentLimit ?? RECENT_LIMIT);
     const focusIds = new Set(params.focusEntryIds ?? []);
 
     // Everything routes through the injected store — the library ships no default backend.
@@ -113,7 +116,7 @@ export async function getRecallData(params: {
             userId, contextId, query: message, explain: true, deps,
             searchLimit: 16 + focusIds.size,
         }),
-        store.listMemoryEntries({ contextId, limit: RECENT_LIMIT + focusIds.size }),
+        recentLimit ? store.listMemoryEntries({ contextId, limit: recentLimit + focusIds.size }) : Promise.resolve([]),
         Promise.all([...focusIds].map(id => store.getMemoryEntry(id))),
     ]);
 
@@ -142,7 +145,7 @@ export async function getRecallData(params: {
         standing: standing.map(standingArtifact),
         recentContext: recent
             .filter(e => !focusIds.has(e.id))
-            .slice(0, RECENT_LIMIT)
+            .slice(0, recentLimit)
             .map(e => seenEntry(e)),
         focusEntries: focus.filter((e): e is MemoryEntry => !!e).map(e => seenEntry(e)),
     };
