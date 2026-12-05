@@ -158,7 +158,7 @@ export function routinesBlock(state: RoutineState, opts: { withTools: boolean; t
     "A routine is followed when its moment comes. Go through its steps in order; ask what the current step needs (short steps can share a reply). A step marked \"must not skip\" is never dropped quietly: it is done only when it's covered or the person explicitly says to skip it. An optional step can be left out when it doesn't fit.",
   ];
   if (opts.withTools) lines.push(
-    'Use the tools: start_routine when one begins (before your reply), and routine_step each time a step is covered or the person skips it. What is done is kept from these calls, not from memory, so call them as you go.',
+    'Use the tools: start_routine when one begins (before your reply), and routine_step the moment a step is covered — you did what it says (e.g. with another tool) or the person answered what it asks — or the person skips it. Check off in the same reply, before you answer; a step only asked about is still open. What is done is kept from these calls, not from memory.',
   );
   if (state.active) {
     const r = state.routines.find(x => x.routine.id === state.active!.routine.id)?.routine;
@@ -242,7 +242,7 @@ export function routineToolRunner(store: MemoryStore, contextId: string, state: 
       const created = await store.createRoutineRun({ routineId: a.routine.id, contextId, startedAt: when.now });
       active = progressOf(created, a.routine);
       touched = true;
-      return `Started ${a.routine.name}. Steps:\n${a.routine.steps.map(stepLine).join('\n')}`;
+      return `Started ${a.routine.name}. Steps:\n${a.routine.steps.map(stepLine).join('\n')}\nCheck each one off with routine_step as soon as it's covered, in this reply too.`;
     }
     if (call.name === 'routine_step') {
       if (!active) return 'No routine is in progress. Start one with start_routine first.';
