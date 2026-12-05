@@ -226,7 +226,7 @@ ${transcript(input.history, input.message, response)}
 
 # Instructions
 Artifact types:
-- DECISION   — a choice that was made (and ideally why).
+- DECISION   — a choice the person made or clearly took up (and ideally why).
 - INSIGHT    — a realization, pattern, or non-obvious conclusion.
 - FACT       — a stable piece of information worth remembering.
 - TASK       — something to be done / followed up on.
@@ -246,5 +246,10 @@ from. When an artifact advances an active goal, add 'goalLinks' (the goal's [ID:
    the Guide's reply actually drew on — what shaped what it said. Leave out anything
    that was recalled but played no part. Empty when the reply used none.
 5. If the exchange relied heavily on specific recalled memories, list them in
-   'updatesToRecalledMemories' with a boosted 'newImportanceScore'.`;
+   'updatesToRecalledMemories' with a boosted 'newImportanceScore'.
+6. Keep straight who said what. What the Guide proposed, suggested or advised is not the
+   person's decision, plan, task or view unless the person took it up in the conversation
+   (said yes, chose it, or acted on it); silence or moving on is not agreement. Don't save
+   an untaken suggestion as theirs. If it's still worth remembering, say plainly that it
+   was the Guide's suggestion and not taken up (as an INSIGHT or QUESTION, not a DECISION or TASK).`;
 }
