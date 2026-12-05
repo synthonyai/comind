@@ -193,6 +193,12 @@ export interface GuideInput {
     recalled: { entries: SeenEntry[]; artifacts: SeenArtifact[] };
     /** The most recent entries in this context (after the token budget). */
     recent: SeenEntry[];
+    /**
+     * When the turn happened (and in which time zone), so extraction dates what
+     * it saves against the exchange's day, even when it runs later. A Date, or
+     * its ISO string once the input has been stored as JSON.
+     */
+    when?: { now: Date | string; timeZone?: string };
 }
 
 /** A guide reply in progress: what it was given, and the streamed text. */

@@ -18,6 +18,12 @@ const clip = (s: string, n = CONTENT_CAP) => {
     const t = s.trim();
     return t.length > n ? `${t.slice(0, n)}…` : t;
 };
+/**
+ * A moment's day as YYYY-MM-DD in the given time zone (default: the server's),
+ * never UTC: in Istanbul an entry written at 1 AM belongs to that day, not the one before.
+ */
+export const dayOf = (d: Date | string, timeZone?: string) =>
+    new Date(d).toLocaleDateString('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone });
 const bullets = (items: string[], empty = '- None') =>
     items.length ? items.map(i => `- ${i}`).join('\n') : empty;
 
@@ -115,13 +121,14 @@ ${items(context?.watchWords ?? [])}`;
 
 function memoryBlock(
     mem: { standing: SeenArtifact[]; artifacts: SeenArtifact[]; relevant: SeenEntry[]; recent: SeenEntry[] },
-    withIds: boolean
+    withIds: boolean,
+    timeZone?: string
 ): string {
     const id = (x: { id: string }) => (withIds ? `[ID:${x.id}] ` : '');
     const standing = mem.standing.length
         ? `## Standing memory (holds in every exchange, whatever the message)\n${mem.standing.map(a => `${id(a)}${clip(a.content)}`).join('\n')}\n\n`
         : '';
-    const date = (d: Date) => new Date(d).toISOString().slice(0, 10);
+    const date = (d: Date) => dayOf(d, timeZone);
     const reflections = mem.artifacts.length
         ? mem.artifacts.map(a => `${id(a)}[${a.type}] (${date(a.createdAt)}, confidence ${Math.round(a.confidence * 100)}%) ${clip(a.content)}`).join('\n')
         : 'None found.';
@@ -168,7 +175,7 @@ ${instructions.length ? `# How to work\n${bullets(instructions)}\n\n` : ''}${ONG
 
 ${rootBlock(data.root)}${inheritedBlock(data.inherited)}${frameBlock(data)}
 
-${memoryBlock({ standing: data.standing, artifacts: data.artifacts, relevant: data.intentionWeighted, recent: data.recentContext }, false)}
+${memoryBlock({ standing: data.standing, artifacts: data.artifacts, relevant: data.intentionWeighted, recent: data.recentContext }, false, when.timeZone)}
 
 Reply in plain conversational text.`;
 
@@ -180,9 +187,9 @@ const transcript = (history: ChatMessage[], message: string, response: string) =
         .map(m => `${m.role === 'user' ? 'Person' : 'Guide'}: ${m.content}`)
         .join('\n\n');
 
-const focusBlock = (focus: SeenEntry[]) =>
+const focusBlock = (focus: SeenEntry[], timeZone?: string) =>
     focus.length
-        ? `# The entries this exchange is about\n${focus.map(e => `[ID:${e.id}] ${clip(e.content, 1200)}`).join('\n')}\n\n`
+        ? `# The entries this exchange is about\n${focus.map(e => `[ID:${e.id}] (${dayOf(e.timestamp, timeZone)}) ${clip(e.content, 1200)}`).join('\n')}\n\n`
         : '';
 
 /**
@@ -200,14 +207,19 @@ export function assembleExtractionPrompt(input: GuideInput, response: string): s
         ...(root ? goalLines(root.activeGoals) : []),
     ];
     const mem = { standing: input.standing ?? [], artifacts: input.recalled.artifacts, relevant: input.recalled.entries, recent: input.recent };
+    // The day of the exchange, not of the extraction (a queued extraction may run
+    // later). Inputs saved before `when` existed fall back to the entries' own time.
+    const tz = input.when?.timeZone;
+    const at = input.when?.now ?? input.focus[0]?.timestamp ?? new Date();
 
     return `You are the memory critic of an AI memory system. Read the exchange below and distil
 any DURABLE meaning worth remembering into typed artifacts.
+${todayLine(new Date(at), tz).replace('Today is', 'This exchange happened on')} Resolve "today", "yesterday", "Friday" and the like against that date; when a day can't be worked out for sure, describe it in words ("the day before") rather than guess a date.
 
 # Active Goals & values (this context${input.lens.inherited.length ? ', the contexts it sits in' : ''}${root ? ' and the root context' : ''})
 ${allGoals.length ? allGoals.join('\n') : '- None'}
 
-${focusBlock(input.focus)}${memoryBlock(mem, true)}
+${focusBlock(input.focus, tz)}${memoryBlock(mem, true, tz)}
 
 # The exchange
 ${transcript(input.history, input.message, response)}

@@ -83,6 +83,7 @@ export async function reply(
         standing: data.standing,
         recalled: { entries: data.intentionWeighted, artifacts: data.artifacts },
         recent: data.recentContext,
+        when: { now: opts?.now ?? new Date(), timeZone: opts?.timeZone },
     };
 
     // Tools: the memory tools (the guide may look things up mid-reply) and the

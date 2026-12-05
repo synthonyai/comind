@@ -21,6 +21,7 @@ import { z } from 'zod';
 import type { LLMProvider, MemoryStore } from '@/lib/comind/providers';
 import type { Context, GoverningSuggestion } from '@/lib/comind/types';
 import { loadAncestorIds, loadFrame, type Frame } from '@/lib/comind/continuity';
+import { dayOf } from '@/lib/comind/agentRuntime/promptAssembler';
 
 const bullets = (xs: string[]) => (xs.length ? xs.map(x => `- ${x}`).join('\n') : '- None');
 const goalText = (g: Frame['goals'][number]) => `${g.title}${g.standing ? ' (ongoing)' : ''}`;
@@ -223,7 +224,7 @@ Their description: ${c.description || 'Not given'}
 Goals & values:\n${bullets(i.goals)}
 ${c.summary ? `\n# Your previous understanding\n${c.summary}\n` : ''}${params.seed ? `\n# What they told you while setting it up\n${params.seed}\n` : ''}
 # Their recent entries (newest first)
-${recent.length ? recent.map(e => `- (${e.timestamp.toISOString().slice(0, 10)}) ${e.content.slice(0, 400)}`).join('\n') : '- None yet'}
+${recent.length ? recent.map(e => `- (${dayOf(e.timestamp)}) ${e.content.slice(0, 400)}`).join('\n') : '- None yet'}
 
 # Settled beliefs about this area
 ${bullets(promoted.map(a => a.content))}
