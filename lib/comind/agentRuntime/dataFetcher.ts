@@ -2,7 +2,7 @@
 
 import type { AgentContextData, FrameData, LensItem, SeenArtifact, SeenEntry } from '@/lib/comind/agentRuntime/types';
 import { recallEntriesAndArtifacts } from '@/lib/comind/contextRecall';
-import { loadFrame, loadInheritedFrames, loadRootFrame, PROMOTION, type Frame } from '@/lib/comind/continuity';
+import { CARRYOVER_TAG, loadFrame, loadInheritedFrames, loadRootFrame, PROMOTION, type Frame } from '@/lib/comind/continuity';
 import type { RecallDeps } from '@/lib/comind/intentions';
 import type { MemoryStore } from '@/lib/comind/providers';
 import type { Goal, GoverningItem, MemoryArtifact, MemoryEntry } from '@/lib/comind/types';
@@ -93,6 +93,8 @@ export async function getRecallData(params: {
     focusEntryIds?: string[];
     /** How many recent entries to include (default 5; 0 for none). */
     recentLimit?: number;
+    /** Load where the last conversation here left off (default true). */
+    carryover?: boolean;
     deps: RecallDeps;
 }): Promise<AgentContextData> {
     const { userId, contextId, message, deps } = params;
@@ -103,7 +105,7 @@ export async function getRecallData(params: {
     const store: MemoryStore | undefined = deps?.store;
     if (!store) throw new Error('CoMind: recall requires an injected MemoryStore (no default backend).');
 
-    const [frame, root, inherited, recall, recent, focus] = await Promise.all([
+    const [frame, root, inherited, recall, recent, focus, leftOff] = await Promise.all([
         // Governing/foreground frames via the same loaders `wake()` uses, so the
         // guide and the continuity packet never drift.
         loadFrame(store, contextId),
@@ -118,7 +120,10 @@ export async function getRecallData(params: {
         }),
         recentLimit ? store.listMemoryEntries({ contextId, limit: recentLimit + focusIds.size }) : Promise.resolve([]),
         Promise.all([...focusIds].map(id => store.getMemoryEntry(id))),
+        // Carryover: where the last conversation here left off — by rule, like at wake.
+        params.carryover === false ? Promise.resolve(null) : store.getLatestSummary(contextId),
     ]);
+    const carryover = leftOff && leftOff.tags.includes(CARRYOVER_TAG) ? leftOff : null;
 
     // Standing memory: what was promoted in the root, the contexts this one sits
     // in, and this context. Always present — the guide gets it whatever the
@@ -137,12 +142,13 @@ export async function getRecallData(params: {
         intentionWeighted: recall.entries
             .filter(e => !focusIds.has(e.id))
             .map(e => seenEntry(e, e.intention)),
-        artifacts: recall.artifacts.filter(a => !standingSet.has(a.id)).map(a => ({
+        artifacts: recall.artifacts.filter(a => !standingSet.has(a.id) && a.id !== carryover?.id).map(a => ({
             id: a.id, type: a.type, content: a.content, confidence: a.confidence,
             createdAt: a.createdAt, intention: a.intention,
             ...(a.why ? { why: a.why } : {}),
         })),
         standing: standing.map(standingArtifact),
+        carryover: carryover ? standingArtifact(carryover) : null,
         recentContext: recent
             .filter(e => !focusIds.has(e.id))
             .slice(0, recentLimit)

@@ -18,6 +18,7 @@ import type {
 import { extractionSchema } from '@/lib/comind/agentRuntime/types';
 import { assembleExtractionPrompt, assembleGuidePrompt } from '@/lib/comind/agentRuntime/promptAssembler';
 import { getRecallData } from '@/lib/comind/agentRuntime/dataFetcher';
+import { CARRYOVER_TAG } from '@/lib/comind/continuity';
 import { applyContextTokenBudget } from '@/lib/comind/agentRuntime/tokenBudget';
 import type { EmbeddingProvider, LLMProvider, MemoryStore } from '@/lib/comind/providers';
 import { memoryToolRunner, memoryToolSpecs, memoryToolsNote } from '@/lib/comind/memoryTools';
@@ -58,7 +59,7 @@ export async function reply(
     const history = opts?.history ?? [];
 
     const raw = await getRecallData({
-        userId, contextId, message, focusEntryIds: opts?.focusEntryIds, recentLimit: opts?.recentLimit, deps: { store, embeddings, intention },
+        userId, contextId, message, focusEntryIds: opts?.focusEntryIds, recentLimit: opts?.recentLimit, carryover: opts?.carryover, deps: { store, embeddings, intention },
     });
     // Trim the recall-driven blocks BEFORE assembly, so the prompt, activation
     // and the returned input all reflect only what actually went in.
@@ -83,6 +84,7 @@ export async function reply(
         standing: data.standing,
         recalled: { entries: data.intentionWeighted, artifacts: data.artifacts },
         recent: data.recentContext,
+        carryover: data.carryover,
         when: { now: opts?.now ?? new Date(), timeZone: opts?.timeZone },
     };
 
@@ -190,7 +192,22 @@ export async function extract(
         store.activateArtifacts(activated.artifactIds),
     ]);
 
-    return { artifacts, memoryUpdates, activated };
+    // Where this conversation left off: the context's new carryover (read by the next reply here).
+    const leftOff = critic.leftOff?.trim();
+    const carryover = leftOff
+        ? await store.createArtifact({
+            contextId: input.contextId,
+            type: 'SUMMARY',
+            content: leftOff,
+            title: 'Where we left off',
+            confidence: 0.8,
+            tags: [CARRYOVER_TAG],
+            embedding: await embeddings.embed(leftOff),
+            sourceEntryIds: fallbackSources,
+        }).then(a => ({ id: a.id, preview: preview(a.content) }))
+        : null;
+
+    return { artifacts, memoryUpdates, activated, carryover };
 }
 
 /** Collect a reply stream into one string. */

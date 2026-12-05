@@ -221,7 +221,7 @@ export class InMemoryMemoryStore implements MemoryStore {
   async getLatestSummary(contextId: string): Promise<MemoryArtifact | null> {
     let latest: MemoryArtifact | null = null;
     for (const a of this.artifacts.values()) {
-      if (a.contextId !== contextId || a.type !== "SUMMARY") continue;
+      if (a.contextId !== contextId || a.type !== "SUMMARY" || !a.tags.includes("carryover")) continue;
       if (!latest || a.createdAt.getTime() > latest.createdAt.getTime()) latest = a;
     }
     return latest ? { ...latest } : null;

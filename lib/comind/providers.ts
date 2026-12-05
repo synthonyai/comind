@@ -399,10 +399,10 @@ export interface MemoryStore {
   getArtifact(id: string): Promise<MemoryArtifact | null>;
 
   /**
-   * The most-recently-created `SUMMARY` artifact in a context, or null (v0.2
-   * carryover). This is the "where we left off" thread: a session-end SUMMARY is
-   * loaded FIRST at the next wake, by rule — not via semantic recall. Ordering is
-   * by creation time (newest wins).
+   * The most-recently-created carryover in a context, or null: a `SUMMARY`
+   * artifact tagged `CARRYOVER_TAG` ("carryover"). This is the "where we left off"
+   * thread, loaded by rule at wake and in every guide reply, not via semantic
+   * recall. Untagged SUMMARYs (the critic's arc recaps) don't count. Newest wins.
    */
   getLatestSummary(contextId: string): Promise<MemoryArtifact | null>;
 

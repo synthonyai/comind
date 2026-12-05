@@ -41,6 +41,14 @@ import { ACTIVATION } from '@/lib/comind/activation';
  * consolidation base. The refined auto-promotion + decay-driven demotion policy
  * is v0.3.
  */
+/**
+ * The tag a "where we left off" SUMMARY carries (2026-12-05). Carryover is a role a
+ * SUMMARY plays, not every SUMMARY: the critic also writes arc recaps, which are
+ * ordinary derived memory. `checkpoint()` and extraction's `leftOff` tag theirs;
+ * `MemoryStore.getLatestSummary` returns the newest SUMMARY with this tag.
+ */
+export const CARRYOVER_TAG = 'carryover';
+
 export const PROMOTION = {
   /** consolidationScore at/above which a belief rides the packet. */
   THRESHOLD: 0.6,

@@ -23,7 +23,7 @@ import type { TurnOptions, GuideInput } from '@/lib/comind/agentRuntime/types';
 import type { MemoryType, MemoryArtifactType, AttributionType, GoalStatus, GoverningKind, GoverningSuggestion } from '@/lib/comind/types';
 import type { DraftSubject } from '@/lib/comind/governance';
 import { recallEntriesAndArtifacts } from '@/lib/comind/contextRecall';
-import { assembleContinuityState, PROMOTION } from '@/lib/comind/continuity';
+import { assembleContinuityState, CARRYOVER_TAG, PROMOTION } from '@/lib/comind/continuity';
 import { seedCaptureImportance } from '@/lib/comind/importance';
 
 export interface CreateComindConfig {
@@ -208,6 +208,7 @@ export function createComind(config: CreateComindConfig) {
         content: summary,
         title: opts?.title ?? null,
         confidence: opts?.confidence,
+        tags: [CARRYOVER_TAG],
         embedding,
         sourceEntryIds: [],
       });

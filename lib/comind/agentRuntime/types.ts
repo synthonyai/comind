@@ -42,6 +42,9 @@ export const extractionSchema = z.object({
         id: z.string(),
         newImportanceScore: z.number().min(0).max(1),
     })).optional(),
+    // Where this conversation left off (unfinished business, what comes next). Saved
+    // as the context's carryover SUMMARY, given to the next reply here. Empty: no carryover.
+    leftOff: z.string().optional(),
 });
 
 /** The validated output of the `extraction` job. */
@@ -60,6 +63,8 @@ export interface TurnOptions {
     focusEntryIds?: string[];
     /** Token budget for the recall-driven memory blocks (default 4000). */
     tokenBudget?: number;
+    /** Give the guide where the last conversation here left off (default true). */
+    carryover?: boolean;
     /**
      * How many of this context's most recent entries the guide sees, beside
      * recall (default 5). 0 leaves them out, e.g. when the host already gives
@@ -193,6 +198,8 @@ export interface GuideInput {
     recalled: { entries: SeenEntry[]; artifacts: SeenArtifact[] };
     /** The most recent entries in this context (after the token budget). */
     recent: SeenEntry[];
+    /** Where the last conversation in this context left off (its carryover SUMMARY), or null. */
+    carryover?: SeenArtifact | null;
     /**
      * When the turn happened (and in which time zone), so extraction dates what
      * it saves against the exchange's day, even when it runs later. A Date, or
@@ -225,6 +232,8 @@ export interface ExtractionResult {
     memoryUpdates: { id: string; newImportanceScore: number }[];
     /** Recalled memories the reply drew on, and so were reinforced (the living loop). */
     activated: { entryIds: string[]; artifactIds: string[] };
+    /** The "where we left off" SUMMARY this extraction saved, or null when the critic gave none. */
+    carryover: { id: string; preview: string } | null;
 }
 
 /**
@@ -293,6 +302,8 @@ export interface AgentContextData extends FrameData {
     artifacts: SeenArtifact[];
     /** Promoted memories from the root, inherited contexts and this one — always present. */
     standing: SeenArtifact[];
+    /** Where the last conversation in this context left off (newest carryover SUMMARY), or null. */
+    carryover: SeenArtifact | null;
     /** The entries this turn is about (kept out of recall; shown to extraction). */
     focusEntries: SeenEntry[];
 }

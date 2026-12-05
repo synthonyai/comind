@@ -23,7 +23,7 @@ export { DEFAULT_KIND_WEIGHTS, DEFAULT_INHERITED_WEIGHT } from "@/lib/comind/int
 // --- The continuity assembler (v0.2 item B): the pure "wake" function and the
 //     ContinuityState packet it returns. `comind.wake()` is the instance-method
 //     shortcut; the standalone fn is for hosts/tests/the future engine. ---
-export { assembleContinuityState } from "@/lib/comind/continuity";
+export { assembleContinuityState, CARRYOVER_TAG } from "@/lib/comind/continuity";
 export type { ContinuityState } from "@/lib/comind/continuity";
 
 // --- Provider interfaces (implement these to plug in a custom backend) + their

@@ -120,7 +120,7 @@ ${items(context?.watchWords ?? [])}`;
 }
 
 function memoryBlock(
-    mem: { standing: SeenArtifact[]; artifacts: SeenArtifact[]; relevant: SeenEntry[]; recent: SeenEntry[] },
+    mem: { standing: SeenArtifact[]; carryover?: SeenArtifact | null; artifacts: SeenArtifact[]; relevant: SeenEntry[]; recent: SeenEntry[] },
     withIds: boolean,
     timeZone?: string
 ): string {
@@ -129,6 +129,9 @@ function memoryBlock(
         ? `## Standing memory (holds in every exchange, whatever the message)\n${mem.standing.map(a => `${id(a)}${clip(a.content)}`).join('\n')}\n\n`
         : '';
     const date = (d: Date) => dayOf(d, timeZone);
+    const carryover = mem.carryover
+        ? `## Where we left off (the end of the last conversation here, ${date(mem.carryover.createdAt)})\n${id(mem.carryover)}${clip(mem.carryover.content, 1200)}\n\n`
+        : '';
     const reflections = mem.artifacts.length
         ? mem.artifacts.map(a => `${id(a)}[${a.type}] (${date(a.createdAt)}, confidence ${Math.round(a.confidence * 100)}%) ${clip(a.content)}`).join('\n')
         : 'None found.';
@@ -139,7 +142,7 @@ function memoryBlock(
         ? `\n\n## Recent entries in this context\n${mem.recent.map(e => `${id(e)}(${date(e.timestamp)}) ${clip(e.content)}`).join('\n')}`
         : '';
     return `# Memory
-${standing}## Past reflections (derived from earlier exchanges)
+${standing}${carryover}## Past reflections (derived from earlier exchanges)
 ${reflections}
 
 ## Relevant memories (recalled for this message)
@@ -175,7 +178,7 @@ ${instructions.length ? `# How to work\n${bullets(instructions)}\n\n` : ''}${ONG
 
 ${rootBlock(data.root)}${inheritedBlock(data.inherited)}${frameBlock(data)}
 
-${memoryBlock({ standing: data.standing, artifacts: data.artifacts, relevant: data.intentionWeighted, recent: data.recentContext }, false, when.timeZone)}
+${memoryBlock({ standing: data.standing, carryover: data.carryover, artifacts: data.artifacts, relevant: data.intentionWeighted, recent: data.recentContext }, false, when.timeZone)}
 
 Reply in plain conversational text.`;
 
@@ -206,7 +209,7 @@ export function assembleExtractionPrompt(input: GuideInput, response: string): s
         ...input.lens.inherited.flatMap(f => goalLines(f.activeGoals)),
         ...(root ? goalLines(root.activeGoals) : []),
     ];
-    const mem = { standing: input.standing ?? [], artifacts: input.recalled.artifacts, relevant: input.recalled.entries, recent: input.recent };
+    const mem = { standing: input.standing ?? [], carryover: input.carryover, artifacts: input.recalled.artifacts, relevant: input.recalled.entries, recent: input.recent };
     // The day of the exchange, not of the extraction (a queued extraction may run
     // later). Inputs saved before `when` existed fall back to the entries' own time.
     const tz = input.when?.timeZone;
@@ -251,5 +254,10 @@ from. When an artifact advances an active goal, add 'goalLinks' (the goal's [ID:
    person's decision, plan, task or view unless the person took it up in the conversation
    (said yes, chose it, or acted on it); silence or moving on is not agreement. Don't save
    an untaken suggestion as theirs. If it's still worth remembering, say plainly that it
-   was the Guide's suggestion and not taken up (as an INSIGHT or QUESTION, not a DECISION or TASK).`;
+   was the Guide's suggestion and not taken up (as an INSIGHT or QUESTION, not a DECISION or TASK).
+7. In 'leftOff', say in 1–3 plain sentences where this conversation left off, for picking it
+   up next time: what's unfinished or open, and what was about to happen next. Use the
+   person's own framing, dated like the rest. If "Where we left off" above is still open
+   and this conversation didn't settle it, carry it forward. Leave 'leftOff' empty only
+   when the exchange was trivial (a greeting, a quick factual question).`;
 }
