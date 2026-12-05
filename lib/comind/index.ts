@@ -51,6 +51,10 @@ export type {
   NewGoverningItem,
   GoverningItemPatch,
   NewGoverningSuggestion,
+  NewRoutine,
+  RoutinePatch,
+  NewRoutineStep,
+  RoutineStepPatch,
   NewMemoryLink,
   MemoryLinkFilters,
   NameQuery,
@@ -83,6 +87,10 @@ export { memoryMentions, mentions, findNamesInText, nameRarity } from "@/lib/com
 export { memoryToolSpecs, memoryToolRunner, memoryToolsNote } from "@/lib/comind/memoryTools";
 export type { Lookup, MemoryToolOptions } from "@/lib/comind/memoryTools";
 
+// --- Routines: step-by-step ways of working, and where a run stands. ---
+export { loadRoutineState, routinesBlock, routineToolSpecs, routineToolRunner, progressOf, ROUTINE_TOOL_NAMES } from "@/lib/comind/routines";
+export type { RoutineState, RoutineProgress, ApplicableRoutine, RoutineSource, StepStatus } from "@/lib/comind/routines";
+
 // --- The coherence check (what lines up with the goals, and what drifts). ---
 export { checkCoherence, coherencePrompt, MAX_LIVING } from "@/lib/comind/coherence";
 export type { CoherenceInput, CoherenceFinding, CoherenceResult, CoherenceStrength } from "@/lib/comind/coherence";
@@ -107,6 +115,10 @@ export type {
   GoverningItem,
   GoverningKind,
   GoverningSuggestion,
+  Routine,
+  RoutineStep,
+  RoutineRun,
+  RoutineTrigger,
   MemoryLink,
   ArtifactSourceLink,
   MemoryType,

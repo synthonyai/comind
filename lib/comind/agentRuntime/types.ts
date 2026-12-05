@@ -1,3 +1,4 @@
+import type { RoutineProgress, RoutineState } from '@/lib/comind/routines';
 import type { Lookup, MemoryToolOptions } from '@/lib/comind/memoryTools';
 import type { LLMTool } from '@/lib/comind/providers';
 // lib/comind/agentRuntime/types.ts
@@ -215,6 +216,12 @@ export interface ReplyTurn {
     stream: AsyncIterable<string>;
     /** The memory-tool lookups the guide made, filled in as the stream runs (empty without `memoryTools`). */
     lookups: Lookup[];
+    /**
+     * Where the routine run in progress stands — read it after the stream ends.
+     * `changed`: this reply started a routine or checked off a step. Null
+     * progress when no routine is running here.
+     */
+    routine: () => { progress: RoutineProgress | null; changed: boolean };
 }
 
 /** What `extract` derived and wrote back. */
@@ -306,4 +313,6 @@ export interface AgentContextData extends FrameData {
     carryover: SeenArtifact | null;
     /** The entries this turn is about (kept out of recall; shown to extraction). */
     focusEntries: SeenEntry[];
+    /** The routines that apply here, which can start now, and the run in progress. */
+    routines: RoutineState;
 }

@@ -190,6 +190,73 @@ export interface GoverningSuggestion {
 }
 
 // ---------------------------------------------------------------------------
+// Routine — a way of working the agent follows step by step at a set moment
+// ---------------------------------------------------------------------------
+
+/**
+ * When a routine applies. "Today" is the host's day (`TurnOptions.timeZone`),
+ * and "run" means a routine was started in that context (`RoutineRun`).
+ *
+ * - `firstToday` — only while no routine has run in the context today.
+ * - `laterToday` — only once another routine has run in the context today.
+ * - `onRequest`  — whenever the person asks for it.
+ * - `anyTime`    — whenever it fits; no request needed.
+ *
+ * `firstToday` / `laterToday` with `phrases` start when the person asks; with
+ * none, at the start of a conversation.
+ */
+export type RoutineTrigger = 'firstToday' | 'laterToday' | 'onRequest' | 'anyTime';
+
+/**
+ * A routine: a named way of working, made of ordered steps, that the agent
+ * follows when its moment comes ("a morning review", "opening a work session").
+ * Governing memory, owned by a context: a routine applies in that context and
+ * every context under it (the root's apply everywhere). Each step is its own
+ * item, so it can be edited, reordered, and checked off one at a time.
+ */
+export interface Routine {
+  id: string;
+  contextId: string;
+  name: string;
+  trigger: RoutineTrigger;
+  /** What the person says to start it ("check-in", "plan my day"). */
+  phrases: string[];
+  /** The moment in the person's own words, shown to the model as written. */
+  when?: string | null;
+  steps: RoutineStep[];
+  /** Display order among the context's routines (host-managed). */
+  order?: number | null;
+}
+
+export interface RoutineStep {
+  id: string;
+  routineId: string;
+  /** A short name ("Finish yesterday"). */
+  title: string;
+  /** What the agent does in this step, in the person's words. */
+  text: string;
+  /** Must not be skipped: done only once covered or the person says to skip it. */
+  required: boolean;
+  order: number;
+}
+
+/**
+ * One time a routine was run: started by the agent, its steps checked off as
+ * they're covered. Whether a routine has run today drives `firstToday` /
+ * `laterToday`; an unfinished run is picked up where it stopped.
+ */
+export interface RoutineRun {
+  id: string;
+  routineId: string;
+  contextId: string;
+  startedAt: Date;
+  /** Steps covered. */
+  doneStepIds: string[];
+  /** Steps the person chose to skip. */
+  skippedStepIds: string[];
+}
+
+// ---------------------------------------------------------------------------
 // Context — a scoped cognitive space
 // ---------------------------------------------------------------------------
 

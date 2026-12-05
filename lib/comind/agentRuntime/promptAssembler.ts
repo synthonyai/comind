@@ -79,7 +79,8 @@ function rootBlock(root: AgentContextData['root']): string {
 /**
  * Frames inherited from the contexts between the root and this one, farthest
  * first: their goals and watch words apply here too, a little above this
- * context's own (their directives belong to their own guide and stay there).
+ * context's own. Their directives belong to their own guide and stay there,
+ * except those marked as outranking: those apply here too.
  */
 function inheritedBlock(inherited: AgentContextData['inherited']): string {
     return inherited.map(f => {
@@ -89,9 +90,11 @@ function inheritedBlock(inherited: AgentContextData['inherited']): string {
             "Its direction applies here too and weighs a little above this context's own.",
         ];
         if (ctx?.seedIntent) lines.push('', `Intent: ${ctx.seedIntent}`);
-        if (outranking({ ...f, agentProfile: null }).length) lines.push(OUTRANKS_NOTE);
+        const firstDirectives = (f.agentProfile?.directives ?? []).filter(i => i.outranks);
+        if (outranking({ ...f, agentProfile: null }).length || firstDirectives.length) lines.push(OUTRANKS_NOTE);
         if (f.goals.length) lines.push('', GOALS_HEADING, goalItems(f.goals));
         if (ctx?.constraints.length) lines.push('', '## Constraints', bullets(ctx.constraints));
+        if (firstDirectives.length) lines.push('', '## Instructions that come first here too', items(firstDirectives));
         if (ctx?.watchWords.length) lines.push('', '## Watch Words', items(ctx.watchWords));
         return lines.join('\n') + '\n\n';
     }).join('');

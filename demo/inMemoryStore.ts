@@ -58,6 +58,13 @@ import type {
   GoverningItemPatch,
   GoverningSuggestion,
   NewGoverningSuggestion,
+  Routine,
+  RoutineRun,
+  RoutineStep,
+  NewRoutine,
+  RoutinePatch,
+  NewRoutineStep,
+  RoutineStepPatch,
 } from "@/lib/comind";
 
 /** Deep-enough copy so callers never mutate the store's lists. */
@@ -474,6 +481,112 @@ export class InMemoryMemoryStore implements MemoryStore {
   async deleteGoverningItem(id: string): Promise<void> {
     const { list, index } = this.findItem(id);
     list.splice(index, 1);
+  }
+
+  // --- Routines --------------------------------------------------------------
+
+  private readonly routines = new Map<string, Routine>();
+  private readonly runs = new Map<string, RoutineRun>();
+
+  private sortSteps(r: Routine): Routine {
+    r.steps.sort((a, b) => a.order - b.order);
+    return r;
+  }
+
+  async listRoutines(contextId: string): Promise<Routine[]> {
+    return [...this.routines.values()]
+      .filter((r) => r.contextId === contextId)
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+      .map((r) => clone(this.sortSteps(r)));
+  }
+
+  async createRoutine(input: NewRoutine): Promise<Routine> {
+    if (!this.contexts.has(input.contextId)) throw new Error(`Context ${input.contextId} not found`);
+    const id = randomUUID();
+    const r: Routine = {
+      id,
+      contextId: input.contextId,
+      name: input.name,
+      trigger: input.trigger,
+      phrases: input.phrases ?? [],
+      when: input.when ?? null,
+      order: input.order ?? [...this.routines.values()].filter((x) => x.contextId === input.contextId).length,
+      steps: (input.steps ?? []).map((st, i) => ({ id: randomUUID(), routineId: id, title: st.title, text: st.text, required: st.required ?? true, order: i })),
+    };
+    this.routines.set(id, r);
+    return clone(r);
+  }
+
+  async updateRoutine(id: string, patch: RoutinePatch): Promise<Routine> {
+    const r = this.routines.get(id);
+    if (!r) throw new Error(`Routine ${id} not found`);
+    const defined = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
+    Object.assign(r, defined);
+    return clone(this.sortSteps(r));
+  }
+
+  async deleteRoutine(id: string): Promise<void> {
+    this.routines.delete(id);
+    for (const [rid, run] of this.runs) if (run.routineId === id) this.runs.delete(rid);
+  }
+
+  private findStep(id: string): { r: Routine; i: number } {
+    for (const r of this.routines.values()) {
+      const i = r.steps.findIndex((s) => s.id === id);
+      if (i >= 0) return { r, i };
+    }
+    throw new Error(`Routine step ${id} not found`);
+  }
+
+  async createRoutineStep(input: NewRoutineStep): Promise<RoutineStep> {
+    const r = this.routines.get(input.routineId);
+    if (!r) throw new Error(`Routine ${input.routineId} not found`);
+    const step: RoutineStep = {
+      id: randomUUID(),
+      routineId: r.id,
+      title: input.title,
+      text: input.text,
+      required: input.required ?? true,
+      order: input.order ?? Math.max(-1, ...r.steps.map((s) => s.order)) + 1,
+    };
+    r.steps.push(step);
+    this.sortSteps(r);
+    return { ...step };
+  }
+
+  async updateRoutineStep(id: string, patch: RoutineStepPatch): Promise<RoutineStep> {
+    const { r, i } = this.findStep(id);
+    const defined = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
+    r.steps[i] = { ...r.steps[i], ...defined };
+    const step = { ...r.steps[i] };
+    this.sortSteps(r);
+    return step;
+  }
+
+  async deleteRoutineStep(id: string): Promise<void> {
+    const { r, i } = this.findStep(id);
+    r.steps.splice(i, 1);
+  }
+
+  async createRoutineRun(input: { routineId: string; contextId: string; startedAt?: Date }): Promise<RoutineRun> {
+    const run: RoutineRun = { id: randomUUID(), routineId: input.routineId, contextId: input.contextId, startedAt: input.startedAt ?? new Date(), doneStepIds: [], skippedStepIds: [] };
+    this.runs.set(run.id, run);
+    return clone(run);
+  }
+
+  async updateRoutineRun(id: string, patch: { doneStepIds?: string[]; skippedStepIds?: string[] }): Promise<RoutineRun> {
+    const run = this.runs.get(id);
+    if (!run) throw new Error(`Routine run ${id} not found`);
+    if (patch.doneStepIds) run.doneStepIds = [...patch.doneStepIds];
+    if (patch.skippedStepIds) run.skippedStepIds = [...patch.skippedStepIds];
+    return clone(run);
+  }
+
+  async listRoutineRuns(filters: { contextId: string; since: Date }): Promise<RoutineRun[]> {
+    return [...this.runs.values()]
+      .filter((r) => r.contextId === filters.contextId && r.startedAt >= filters.since)
+      .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime())
+      .map(clone);
   }
 
   // --- Suggestions (the mind proposes; the person approves) -----------------

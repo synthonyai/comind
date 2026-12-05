@@ -36,6 +36,10 @@ import type {
   GoverningKind,
   GoverningSuggestion,
   KnownName,
+  Routine,
+  RoutineRun,
+  RoutineStep,
+  RoutineTrigger,
 } from '@/lib/comind/types';
 
 // ---------------------------------------------------------------------------
@@ -264,6 +268,42 @@ export interface GoverningItemPatch {
   priority?: number;
   outranks?: boolean;
   order?: number | null;
+}
+
+/** A routine as created; `steps` are created with it, in order. */
+export interface NewRoutine {
+  contextId: string;
+  name: string;
+  trigger: RoutineTrigger;
+  phrases?: string[];
+  when?: string | null;
+  order?: number | null;
+  steps?: { title: string; text: string; required?: boolean }[];
+}
+
+/** Mutable fields on a routine (its owner never changes; steps have their own verbs). */
+export interface RoutinePatch {
+  name?: string;
+  trigger?: RoutineTrigger;
+  phrases?: string[];
+  when?: string | null;
+  order?: number | null;
+}
+
+/** A step added to a routine; without `order` it goes last. `required` defaults to true. */
+export interface NewRoutineStep {
+  routineId: string;
+  title: string;
+  text: string;
+  required?: boolean;
+  order?: number;
+}
+
+export interface RoutineStepPatch {
+  title?: string;
+  text?: string;
+  required?: boolean;
+  order?: number;
 }
 
 /** A suggestion as created (by the mind, via the host). */
@@ -521,6 +561,22 @@ export interface MemoryStore {
   createGoverningItem(input: NewGoverningItem): Promise<GoverningItem>;
   updateGoverningItem(id: string, patch: GoverningItemPatch): Promise<GoverningItem>;
   deleteGoverningItem(id: string): Promise<void>;
+
+  // --- Routines (step-by-step ways of working, owned by a context) ---
+  /** A context's routines, by `order` then creation, each with its steps in order. */
+  listRoutines(contextId: string): Promise<Routine[]>;
+  createRoutine(input: NewRoutine): Promise<Routine>;
+  updateRoutine(id: string, patch: RoutinePatch): Promise<Routine>;
+  /** Deletes the routine with its steps and runs. */
+  deleteRoutine(id: string): Promise<void>;
+  createRoutineStep(input: NewRoutineStep): Promise<RoutineStep>;
+  updateRoutineStep(id: string, patch: RoutineStepPatch): Promise<RoutineStep>;
+  deleteRoutineStep(id: string): Promise<void>;
+  /** Record that a routine was started. */
+  createRoutineRun(input: { routineId: string; contextId: string; startedAt?: Date }): Promise<RoutineRun>;
+  updateRoutineRun(id: string, patch: { doneStepIds?: string[]; skippedStepIds?: string[] }): Promise<RoutineRun>;
+  /** A context's runs started at or after `since`, oldest first. */
+  listRoutineRuns(filters: { contextId: string; since: Date }): Promise<RoutineRun[]>;
 
   // --- Suggestions: governing changes the mind proposes, awaiting the person's OK ---
   createSuggestion(input: NewGoverningSuggestion): Promise<GoverningSuggestion>;

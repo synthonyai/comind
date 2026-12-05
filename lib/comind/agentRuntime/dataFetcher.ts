@@ -3,6 +3,7 @@
 import type { AgentContextData, FrameData, LensItem, SeenArtifact, SeenEntry } from '@/lib/comind/agentRuntime/types';
 import { recallEntriesAndArtifacts } from '@/lib/comind/contextRecall';
 import { CARRYOVER_TAG, loadFrame, loadInheritedFrames, loadRootFrame, PROMOTION, type Frame } from '@/lib/comind/continuity';
+import { loadRoutineState } from '@/lib/comind/routines';
 import type { RecallDeps } from '@/lib/comind/intentions';
 import type { MemoryStore } from '@/lib/comind/providers';
 import type { Goal, GoverningItem, MemoryArtifact, MemoryEntry } from '@/lib/comind/types';
@@ -95,6 +96,8 @@ export async function getRecallData(params: {
     recentLimit?: number;
     /** Load where the last conversation here left off (default true). */
     carryover?: boolean;
+    /** The turn's moment and the host's time zone: what counts as "today" for routines. */
+    when?: { now?: Date; timeZone?: string };
     deps: RecallDeps;
 }): Promise<AgentContextData> {
     const { userId, contextId, message, deps } = params;
@@ -134,8 +137,16 @@ export async function getRecallData(params: {
     )).flat();
     const standingSet = new Set(standing.map(a => a.id));
 
+    // Routines: this context's, the contexts it sits in, and the root's — and what ran here today.
+    const routines = await loadRoutineState(store, contextId, [
+        { contextId, from: 'own' as const },
+        ...inherited.map(f => ({ contextId: f.contextId, from: 'inherited' as const, name: f.context?.name ?? null })).reverse(),
+        ...(root ? [{ contextId: root.contextId, from: 'root' as const, name: root.context?.name ?? null }] : []),
+    ], params.when);
+
     const titles = goalTitles([frame, root, ...inherited]);
     return {
+        routines,
         ...frameData(frame, titles),
         root: root ? { contextId: root.contextId, ...frameData(root, titles) } : null,
         inherited: inherited.map(f => ({ contextId: f.contextId, name: f.context?.name ?? null, ...frameData(f, titles) })),

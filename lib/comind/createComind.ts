@@ -17,7 +17,9 @@
 import type {
   MemoryStore, EmbeddingProvider, LLMProvider, NewContext, NewGoal, GoalPatch, NewAgentProfile, MemoryEntryFilters,
   NewMemoryLink, MemoryLinkFilters, ContextPatch, AgentProfilePatch, GoverningItemInput, GoverningItemPatch,
+  NewRoutine, RoutinePatch, NewRoutineStep, RoutineStepPatch,
 } from '@/lib/comind/providers';
+import { loadRoutineState, routineFrames } from '@/lib/comind/routines';
 import type { IntentionSettings } from '@/lib/comind/intentions';
 import type { TurnOptions, GuideInput } from '@/lib/comind/agentRuntime/types';
 import type { MemoryType, MemoryArtifactType, AttributionType, GoalStatus, GoverningKind, GoverningSuggestion } from '@/lib/comind/types';
@@ -331,6 +333,23 @@ export function createComind(config: CreateComindConfig) {
     watchWords: governingVerbs(store, 'watchWord'),
     /** The agent's directives for a context (its profile must exist) — same verbs as `watchWords`. */
     directives: governingVerbs(store, 'directive'),
+    /**
+     * A context's routines — step-by-step ways of working the agent follows when
+     * their moment comes; they apply in the context and every context under it.
+     * Each step is its own item. `state` says which apply in a context, which can
+     * start now, and where today's runs stand (pass the host's time zone).
+     */
+    routines: {
+      list: (contextId: string) => store.listRoutines(contextId),
+      add: (input: NewRoutine) => store.createRoutine(input),
+      update: (id: string, patch: RoutinePatch) => store.updateRoutine(id, patch),
+      remove: (id: string) => store.deleteRoutine(id),
+      addStep: (input: NewRoutineStep) => store.createRoutineStep(input),
+      updateStep: (id: string, patch: RoutineStepPatch) => store.updateRoutineStep(id, patch),
+      removeStep: (id: string) => store.deleteRoutineStep(id),
+      state: async (contextId: string, when: { now?: Date; timeZone?: string } = {}) =>
+        loadRoutineState(store, contextId, await routineFrames(store, contextId), when),
+    },
 
     // --- The mind's part: it proposes; the person decides. ---
 

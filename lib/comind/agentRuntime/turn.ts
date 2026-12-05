@@ -23,6 +23,7 @@ import { applyContextTokenBudget } from '@/lib/comind/agentRuntime/tokenBudget';
 import type { EmbeddingProvider, LLMProvider, MemoryStore } from '@/lib/comind/providers';
 import { memoryToolRunner, memoryToolSpecs, memoryToolsNote } from '@/lib/comind/memoryTools';
 import type { IntentionSettings } from '@/lib/comind/intentions';
+import { ROUTINE_TOOL_NAMES, routineToolRunner, routineToolSpecs, routinesBlock } from '@/lib/comind/routines';
 
 export interface TurnDeps {
     store: MemoryStore;
@@ -59,12 +60,19 @@ export async function reply(
     const history = opts?.history ?? [];
 
     const raw = await getRecallData({
-        userId, contextId, message, focusEntryIds: opts?.focusEntryIds, recentLimit: opts?.recentLimit, carryover: opts?.carryover, deps: { store, embeddings, intention },
+        userId, contextId, message, focusEntryIds: opts?.focusEntryIds, recentLimit: opts?.recentLimit, carryover: opts?.carryover,
+        when: { now: opts?.now, timeZone: opts?.timeZone }, deps: { store, embeddings, intention },
     });
     // Trim the recall-driven blocks BEFORE assembly, so the prompt, activation
     // and the returned input all reflect only what actually went in.
     const data = applyContextTokenBudget(raw, { maxTokens: opts?.tokenBudget });
-    const assembled = assembleGuidePrompt(data, message, history, opts?.instructions, { now: opts?.now, timeZone: opts?.timeZone });
+    const base = assembleGuidePrompt(data, message, history, opts?.instructions, { now: opts?.now, timeZone: opts?.timeZone });
+    // Routines go after memory, near the conversation, where they're followed most closely.
+    const routineTools = data.routines.routines.length > 0 && !!llm.streamWithTools;
+    const routines = routinesBlock(data.routines, { withTools: routineTools, timeZone: opts?.timeZone });
+    const assembled = routines ? { ...base, system: `${base.system}\n\n${routines}` } : base;
+    const routineRunner = routineTools ? routineToolRunner(store, contextId, data.routines, { now: opts?.now, timeZone: opts?.timeZone }) : null;
+    const routine = () => routineRunner?.progress() ?? { progress: data.routines.active, changed: false };
     // The host's final instructions go last (after any tool notes, below).
     const closing = opts?.finalInstructions?.length ? `\n\n${opts.finalInstructions.join('\n\n')}` : '';
     const prompt = { ...assembled, system: assembled.system + closing };
@@ -92,11 +100,12 @@ export async function reply(
     // host's own. A provider that can't use tools just replies.
     const tools = opts?.memoryTools;
     const host = opts?.hostTools;
-    if ((tools || host?.tools.length) && llm.streamWithTools) {
+    if ((tools || host?.tools.length || routineRunner) && llm.streamWithTools) {
         const contexts = tools ? await store.listContexts() : [];
         const runner = tools ? memoryToolRunner({ store, embeddings }, contexts, tools) : null;
         const hostNames = new Set(host?.tools.map(t => t.name) ?? []);
-        const maxRounds = (tools ? tools.maxLookups ?? 3 : 0) + (host?.tools.length ? host.maxRounds ?? 4 : 0);
+        const routineNames = new Set<string>(routineRunner ? ROUTINE_TOOL_NAMES : []);
+        const maxRounds = (tools ? tools.maxLookups ?? 3 : 0) + (host?.tools.length ? host.maxRounds ?? 4 : 0) + (routineRunner ? 3 : 0);
         const notes = [
             ...(tools ? [memoryToolsNote(tools.maxLookups ?? 3, opts?.now ?? new Date())] : []),
             ...(host?.note ? [host.note] : []),
@@ -105,17 +114,22 @@ export async function reply(
         input.prompt = { ...prompt, system };
         const stream = llm.streamWithTools({
             job: 'reply', system, messages: prompt.messages, temperature: 0.7,
-            tools: [...(tools ? memoryToolSpecs(contexts, tools) : []), ...(host?.tools ?? [])],
+            tools: [
+                ...(tools ? memoryToolSpecs(contexts, tools) : []),
+                ...(routineRunner ? routineToolSpecs(data.routines) : []),
+                ...(host?.tools ?? []),
+            ],
             runTool: (call) => hostNames.has(call.name)
                 ? host!.run(call)
+                : routineNames.has(call.name) ? routineRunner!.run(call)
                 : runner ? runner.run(call) : Promise.resolve(`No tool named ${call.name}.`),
             maxRounds,
         });
-        return { input, stream, lookups: runner?.lookups ?? [] };
+        return { input, stream, lookups: runner?.lookups ?? [], routine };
     }
 
     const stream = llm.streamText({ job: 'reply', system: prompt.system, messages: prompt.messages, temperature: 0.7 });
-    return { input, stream, lookups: [] };
+    return { input, stream, lookups: [], routine };
 }
 
 /**

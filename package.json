@@ -50,7 +50,7 @@
     "demo:tui": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' -r tsconfig-paths/register demo/play.ts --tui",
     "demo:step": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' -r tsconfig-paths/register demo/play.ts --tui --step",
     "demo:repl": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' -r tsconfig-paths/register demo/repl.ts",
-    "characterize": "npm run characterize:activation && npm run characterize:artifact && npm run characterize:runagent && npm run characterize:recall && npm run characterize:turn && npm run characterize:governing && npm run characterize:names && npm run characterize:coherence && npm run characterize:lookups && npm run characterize:reflection",
+    "characterize": "npm run characterize:activation && npm run characterize:artifact && npm run characterize:runagent && npm run characterize:recall && npm run characterize:turn && npm run characterize:governing && npm run characterize:names && npm run characterize:coherence && npm run characterize:lookups && npm run characterize:reflection && npm run characterize:routines",
     "characterize:activation": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' -r tsconfig-paths/register characterization/activation-oracle.ts",
     "characterize:coherence": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' -r tsconfig-paths/register characterization/coherence-oracle.ts",
     "characterize:reflection": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' -r tsconfig-paths/register characterization/reflection-oracle.ts",
@@ -60,6 +60,7 @@
     "characterize:runagent": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' -r tsconfig-paths/register characterization/runagent-oracle.ts",
     "characterize:recall": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' -r tsconfig-paths/register characterization/recall-oracle.ts",
     "characterize:turn": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' -r tsconfig-paths/register characterization/turn-oracle.ts",
+    "characterize:routines": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' -r tsconfig-paths/register characterization/routines-oracle.ts",
     "characterize:governing": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' -r tsconfig-paths/register characterization/governing-oracle.ts"
   },
   "dependencies": {
